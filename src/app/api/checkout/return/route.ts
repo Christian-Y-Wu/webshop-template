@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { notifyOrder } from '@/lib/order-notify';
-import { paypalAccessToken, paypalApiBase } from '@/lib/payments';
+import { paypalAccessToken, paypalApiBase, paypalCaptureState, type PaypalCaptures } from '@/lib/payments';
 
 /* ==========================================================================
    GET /api/checkout/return — where PayPal sends the buyer after approval.
@@ -26,9 +26,9 @@ interface PaypalOrder {
   }[];
 }
 
-/** Tell the owner. The money is already taken, so a failure here must never
- *  turn a paid order into an error page; it's logged and the buyer moves on. */
-async function notifyPaid(orderId: string, accessToken: string) {
+/** Tell the owner. The buyer has already paid, so a failure here must never
+ *  turn their order into an error page; it's logged and the buyer moves on. */
+async function notifyOwner(orderId: string, accessToken: string, paid: boolean) {
   try {
     const res = await fetch(`${paypalApiBase()}/v2/checkout/orders/${encodeURIComponent(orderId)}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
@@ -39,7 +39,9 @@ async function notifyPaid(orderId: string, accessToken: string) {
     const a = unit?.shipping?.address;
     await notifyOrder({
       reference: orderId,
-      payment: `PayPal — paid (${orderId})`,
+      payment: paid
+        ? `PayPal — paid (${orderId})`
+        : `PayPal — PENDING, don’t ship yet. Check the payment in PayPal first (${orderId})`,
       total: unit?.amount ? `${unit.amount.value} ${unit.amount.currency_code}` : 'see PayPal',
       email: order.payer?.email_address,
       shipTo: a
@@ -57,7 +59,7 @@ async function notifyPaid(orderId: string, accessToken: string) {
       items: (unit?.items ?? []).map((i) => `${i.quantity}× ${i.name}`),
     });
   } catch (err) {
-    console.error(`[paypal] order ${orderId} is paid but the notification failed:`, err);
+    console.error(`[paypal] order ${orderId} went through but the notification failed:`, err);
   }
 }
 
@@ -79,21 +81,28 @@ export async function GET(req: NextRequest) {
   try {
     const res = await fetch(`${paypalApiBase()}/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        // The short answer may leave the capture's status out.
+        Prefer: 'return=representation',
+      },
       cache: 'no-store',
     });
-    const data = (await res.json().catch(() => null)) as { status?: string } | null;
+    const data = (await res.json().catch(() => null)) as PaypalCaptures | null;
 
     // 422 with ORDER_ALREADY_CAPTURED happens when a buyer refreshes the
     // return URL — that's a success from their point of view, not a failure.
-    const captured = res.ok && data?.status === 'COMPLETED';
+    // The order can be COMPLETED while the money itself is held for review or
+    // declined, so it's the capture that decides.
+    const state = res.ok ? paypalCaptureState(data) : 'failed';
     const alreadyDone = res.status === 422 && JSON.stringify(data ?? {}).includes('ORDER_ALREADY_CAPTURED');
 
-    if (!captured && !alreadyDone) {
+    if (state === 'failed' && !alreadyDone) {
       console.error(`[paypal] capture failed for ${orderId}: ${res.status}`);
       return NextResponse.redirect(`${origin}/checkout?payment=failed`);
     }
-    if (captured) await notifyPaid(orderId, accessToken);
+    if (state !== 'failed') await notifyOwner(orderId, accessToken, state === 'paid');
   } catch {
     return NextResponse.redirect(`${origin}/checkout?payment=failed`);
   }

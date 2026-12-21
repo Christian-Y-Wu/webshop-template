@@ -188,3 +188,10 @@ export const REVIEW_LIMIT: RateLimitRule = {
   limit: 3,
   windowMs: 10 * 60 * 1000,
 };
+
+/** Mollie's webhook, per payment. Mollie itself retries less often than this. */
+export const MOLLIE_WEBHOOK_LIMIT: RateLimitRule = {
+  name: 'mollie-webhook',
+  limit: 10,
+  windowMs: 60 * 60 * 1000,
+};

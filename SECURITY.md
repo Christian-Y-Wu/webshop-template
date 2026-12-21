@@ -65,15 +65,16 @@ platform's customer accounts). The rest of the account UI only consumes
 - The payment-link URL is validated as `https://` at save time — a settings
   file can't turn the Pay button into a `javascript:` redirect.
 - PayPal orders are **captured** in `/api/checkout/return` before the buyer is
-  shown a success page; a re-submitted return URL is treated as already-paid
+  shown a success page, and the capture's own status decides whether the order
+  is paid, pending or failed; a re-submitted return URL is treated as already-paid
   rather than double-charging.
 - **Known limitation:** stock is a number compiled into the build. Checkout
   refuses more than it says, but nothing counts it down, so two buyers can both
   get the last one until you update it. Connect a real inventory before you
   sell scarce items at scale.
-- **Known limitation:** webhooks can arrive more than once and nothing remembers
-  which were handled, so an order email can come twice. Match the reference
-  before fulfilling.
+- **Known limitation:** webhooks can arrive more than once. Mollie payments are
+  marked once the order is sent, but Stripe events aren't, so an order email
+  can come twice. Match the reference before fulfilling.
 
 ## AI assistant (`/api/chat`, `/api/admin/ai`)
 

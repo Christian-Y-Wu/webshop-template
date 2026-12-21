@@ -1,7 +1,7 @@
 import Stripe from 'stripe';
 import { siteConfig } from '@/config/site';
 import { fromStripeAmount } from '@/lib/stripe-currency';
-import { paypalAccessToken, paypalApiBase } from '@/lib/payments';
+import { paypalAccessToken, paypalApiBase, paypalCaptureState } from '@/lib/payments';
 
 /* ==========================================================================
    VERIFY — ask the provider whether an order was really paid.
@@ -68,11 +68,11 @@ async function verifyPaypal(id: string): Promise<PaymentStatus> {
     id: string;
     status: string;
     payer?: { email_address?: string };
-    purchase_units?: { amount?: { value?: string } }[];
+    purchase_units?: { amount?: { value?: string }; payments?: { captures?: { status?: string }[] } }[];
   };
   const value = data.purchase_units?.[0]?.amount?.value;
   return {
-    state: data.status === 'COMPLETED' ? 'paid' : 'failed',
+    state: paypalCaptureState(data),
     id: data.id,
     total: value ? Number(value) : undefined,
     email: data.payer?.email_address,

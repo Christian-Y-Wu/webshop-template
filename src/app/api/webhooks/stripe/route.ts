@@ -67,7 +67,8 @@ export async function POST(req: NextRequest) {
     total: money(fromStripeAmount(session.amount_total ?? 0, currency), currency),
     email: session.customer_details?.email ?? session.customer_email ?? undefined,
     phone: session.metadata?.phone || session.customer_details?.phone || undefined,
-    shipTo: session.metadata?.ship_to || collected,
+    // Stripe's own address wins: ours was typed into a form.
+    shipTo: collected || session.metadata?.ship_to,
     note: session.metadata?.note,
     items,
   });

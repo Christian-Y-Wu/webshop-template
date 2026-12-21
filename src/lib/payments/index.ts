@@ -157,7 +157,7 @@ async function stripeCheckout(order: Order): Promise<CheckoutOutcome> {
       // Read back by /api/webhooks/stripe for the order email. Stripe caps
       // each value at 500 characters.
       metadata: {
-        ship_to: shipTo(order).slice(0, 500),
+        ship_to: order.express ? '' : shipTo(order).slice(0, 500),
         phone: customer.phone,
         note: customer.note.slice(0, 500),
         discount_code: order.discountCode ?? '',
@@ -232,6 +232,21 @@ export async function paypalAccessToken(): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+export interface PaypalCaptures {
+  status?: string;
+  purchase_units?: { payments?: { captures?: { status?: string }[] } }[];
+}
+
+/** Whether the money arrived. An order's own status says COMPLETED even when
+ *  its capture is still under review or was declined. */
+export function paypalCaptureState(order: PaypalCaptures | null): 'paid' | 'pending' | 'failed' {
+  if (order?.status !== 'COMPLETED') return 'failed';
+  const captures = order.purchase_units?.flatMap((u) => u.payments?.captures ?? []) ?? [];
+  if (captures.length === 0) return 'pending';
+  if (captures.some((c) => c.status === 'DECLINED' || c.status === 'FAILED')) return 'failed';
+  return captures.some((c) => c.status === 'PENDING') ? 'pending' : 'paid';
 }
 
 async function paypalCheckout(order: Order): Promise<CheckoutOutcome> {

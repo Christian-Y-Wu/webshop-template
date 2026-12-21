@@ -342,8 +342,9 @@ arrives with its items, sizes, colours, gift wrapping, note and address:
 | Bank transfer | Nothing. The order is sent when it is placed. |
 | Payment link | Not possible. The order exists only with whoever hosts the link. |
 
-Mollie and Stripe can deliver the same event twice, so check the reference
-before you pack a second parcel.
+A provider can occasionally deliver the same event twice, so check the
+reference before you pack a second parcel. A PayPal order marked *PENDING* is
+still under review: wait for the money before you ship.
 
 PayPal note: approving an order doesn't take the money, capturing it does.
 [`/api/checkout/return`](src/app/api/checkout/return/route.ts) captures on the
