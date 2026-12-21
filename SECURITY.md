@@ -8,8 +8,8 @@ hardening checklist before you take real customers' money.
 The deployed storefront is **immutable and (almost) stateless**: products and
 configuration are compiled in at build time, there is no database, no runtime
 admin surface that can change the live site, and the only server code paths
-are the Stripe checkout session (`/api/checkout`) and the Admin Studio API
-(which refuses writes outside local development). What doesn't exist can't be
+are checkout and its payment webhooks, the public forms, the chat assistant
+and the Admin Studio API (which refuses writes outside local development). What doesn't exist can't be
 hacked — that is the template's main defence.
 
 ## Admin Studio (`/admin`)
@@ -46,25 +46,34 @@ platform's customer accounts). The rest of the account UI only consumes
 - Provider credentials are read from server env only and never serialised to
   the client. The Admin Studio is told *which* variables are missing, never
   their values.
-- **Totals are recomputed server-side.** Shipping, tax and the discount are
-  derived from the store's own settings in `src/lib/order-totals.ts` before a
-  payment is created — the request's own numbers are ignored.
+- **Prices come from the catalogue, not the request.** `src/lib/pricing.ts`
+  looks up every line by product id and size, and rejects unknown products,
+  unknown sizes and quantities above the stock in the catalogue.
+- **Totals are recomputed server-side** from the store's own settings in
+  `src/lib/order-totals.ts`. The browser sends the total it showed only so the
+  server can refuse when the two differ.
+- **The success page doesn't trust its own URL.** `/checkout/success` asks the
+  provider whether the payment went through, and says so plainly when it can't
+  tell.
 - Discount codes are re-validated against the store config, so a tampered
   request can't invent one.
 - Client-supplied values are type-checked, clamped and capped (line count,
-  quantity, unit price) before anything is created.
+  quantity, address fields) before anything is created.
+- **Webhooks:** Stripe calls are verified against `STRIPE_WEBHOOK_SECRET` on
+  the raw body. Mollie's calls are unsigned by design, so only the payment id
+  is read from them and everything else is fetched from Mollie's API.
 - The payment-link URL is validated as `https://` at save time — a settings
   file can't turn the Pay button into a `javascript:` redirect.
 - PayPal orders are **captured** in `/api/checkout/return` before the buyer is
   shown a success page; a re-submitted return URL is treated as already-paid
   rather than double-charging.
-- **Known limitation (by design, documented in the README):** line-item
-  *prices* are trusted from the client because the template has no order
-  backend. Before selling at scale, price the cart server-side from your
-  product source of truth in `src/app/api/checkout/route.ts`. Until then, the
-  worst a tampered request can do is *overpay* or underpay for an order you
-  haven't fulfilled yet — always confirm amounts in your provider's dashboard
-  before shipping goods.
+- **Known limitation:** stock is a number compiled into the build. Checkout
+  refuses more than it says, but nothing counts it down, so two buyers can both
+  get the last one until you update it. Connect a real inventory before you
+  sell scarce items at scale.
+- **Known limitation:** webhooks can arrive more than once and nothing remembers
+  which were handled, so an order email can come twice. Match the reference
+  before fulfilling.
 
 ## AI assistant (`/api/chat`, `/api/admin/ai`)
 
@@ -81,7 +90,7 @@ leash.
 | **Admin generation is admin-only** | `/api/admin/ai` runs behind the same session + same-origin checks as every other admin mutation, and only ever returns text to the form. It writes nothing to disk. |
 | **Links are constrained** | The chat UI only linkifies same-site `/products`, `/collections` and `/pages` paths, so a model reply can't render an off-site link. |
 
-## Public forms (`/api/contact`, `/api/newsletter`)
+## Public forms (`/api/contact`, `/api/newsletter`, `/api/restock`, `/api/reviews`)
 
 Anything a stranger can POST to is treated as hostile input:
 
@@ -131,8 +140,9 @@ deliberate attack.
 4. **Use Stripe test keys** until the day you launch; verify webhooks/orders
    in the Stripe dashboard before fulfilling anything.
 5. **Real auth before real accounts** — see "Customer accounts" above.
-6. **Server-side pricing before scale** — see "Checkout" above.
-7. Keep dependencies fresh: `npm audit` / `npm outdated` occasionally.
+6. **Real inventory before scale** — see "Checkout" above.
+7. Keep dependencies fresh. CI fails on a high-severity advisory in anything
+   the store ships; `npm audit` shows the rest.
 
 ## Reporting
 

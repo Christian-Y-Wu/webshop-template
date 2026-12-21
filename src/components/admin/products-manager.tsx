@@ -8,6 +8,7 @@ import { useUI } from '@/components/providers/ui-provider';
 import {
   Chips,
   Field,
+  ListInput,
   NumberInput,
   Problems,
   Section,
@@ -41,12 +42,10 @@ function newProduct(): Product {
   };
 }
 
-const csv = (list: string[] | undefined) => (list ?? []).join(', ');
-const fromCsv = (value: string) =>
-  value
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+function prunedSizePrices({ sizes, sizePrices }: Product): Product['sizePrices'] {
+  const kept = Object.entries(sizePrices ?? {}).filter(([size]) => sizes?.includes(size));
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
 
 export function ProductsManager({
   config,
@@ -87,6 +86,8 @@ export function ProductsManager({
       ...draft,
       slug: finalSlug,
       id: draft.id || `p-${finalSlug}`,
+      // Drop prices left behind by sizes that were renamed or removed.
+      sizePrices: prunedSizePrices(draft),
       images: draft.images.map((img, i) => ({
         ...img,
         seed: img.seed || `${finalSlug}-${i + 1}`,
@@ -150,7 +151,7 @@ export function ProductsManager({
                 <div className="min-w-0">
                   <p className="truncate font-medium text-ink">{p.title || <em>Untitled</em>}</p>
                   <p className="text-xs text-ink-muted">
-                    /products/{p.slug || '…'} · ${p.price} · stock {p.stock}
+                    /products/{p.slug || '…'} · {p.price} {config.effective.defaultCurrency} · stock {p.stock}
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-1">
@@ -201,8 +202,8 @@ export function ProductsManager({
                   </Field>
 
                   <div className="grid gap-4 sm:grid-cols-4">
-                    <Field label="Price">
-                      <NumberInput min={0} value={draft.price} onChange={(v) => setD('price', v === '' ? 0 : v)} />
+                    <Field label={`Price (${config.effective.defaultCurrency})`}>
+                      <NumberInput min={0} step="any" value={draft.price} onChange={(v) => setD('price', v === '' ? 0 : v)} />
                     </Field>
                     <Field label="Compare-at" hint="Optional — shows a strikethrough sale price.">
                       <NumberInput
@@ -225,15 +226,44 @@ export function ProductsManager({
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Sizes" hint="Comma-separated, e.g. XS, S, M, L. Leave empty for none.">
-                      <TextInput value={csv(draft.sizes)} onChange={(e) => setD('sizes', fromCsv(e.target.value))} />
+                      <ListInput value={draft.sizes} onChange={(v) => setD('sizes', v.length ? v : undefined)} />
                     </Field>
                     <Field label="Tags" hint="Comma-separated — improves search.">
-                      <TextInput value={csv(draft.tags)} onChange={(e) => setD('tags', fromCsv(e.target.value))} />
+                      <ListInput value={draft.tags} onChange={(v) => setD('tags', v)} />
                     </Field>
                   </div>
 
+                  {(draft.sizes?.length ?? 0) > 0 && (
+                    <Field
+                      label="Price per size"
+                      hint="Only for sizes that cost something different, such as gift-card amounts. Leave empty to use the price above."
+                    >
+                      <div className="flex flex-wrap gap-2">
+                        {draft.sizes!.map((size) => (
+                          <span key={size} className="flex items-center gap-2 rounded-xl border border-line bg-surface py-1 pl-3 pr-1 text-sm">
+                            {size}
+                            <NumberInput
+                              min={0}
+                              step="any"
+                              className="w-24 py-1.5"
+                              aria-label={`Price for size ${size}`}
+                              placeholder={String(draft.price)}
+                              value={draft.sizePrices?.[size] ?? ''}
+                              onChange={(v) => {
+                                const next = { ...draft.sizePrices };
+                                if (v === '' || v <= 0) delete next[size];
+                                else next[size] = v;
+                                setD('sizePrices', Object.keys(next).length ? next : undefined);
+                              }}
+                            />
+                          </span>
+                        ))}
+                      </div>
+                    </Field>
+                  )}
+
                   {/* Colours */}
-                  <Field label="Colours" hint="Optional swatches. Name + colour.">
+                  <Field label="Colours" hint="Optional swatches. Add a photo URL and the gallery switches to it when the colour is chosen.">
                     <div className="space-y-2">
                       {(draft.colors ?? []).map((c, ci) => (
                         <div key={ci} className="flex items-center gap-2">
@@ -254,6 +284,16 @@ export function ProductsManager({
                             onChange={(e) => {
                               const colors = [...(draft.colors ?? [])];
                               colors[ci] = { ...colors[ci], name: e.target.value };
+                              setD('colors', colors);
+                            }}
+                          />
+                          <TextInput
+                            value={c.image ?? ''}
+                            placeholder="https://… (optional photo)"
+                            aria-label={`Photo for colour ${ci + 1}`}
+                            onChange={(e) => {
+                              const colors = [...(draft.colors ?? [])];
+                              colors[ci] = { ...colors[ci], image: e.target.value || undefined };
                               setD('colors', colors);
                             }}
                           />
@@ -280,7 +320,7 @@ export function ProductsManager({
                   {/* Images */}
                   <Field
                     label="Images"
-                    hint="Leave URL empty for an elegant generated placeholder; paste a photo URL when you have one (add its host to next.config.mjs)."
+                    hint="Leave URL empty for an elegant generated placeholder; paste a photo URL when you have one. A photo from a new website needs one restart of npm run dev."
                   >
                     <div className="space-y-2">
                       {draft.images.map((img, ii) => (
@@ -342,6 +382,7 @@ export function ProductsManager({
                     <Toggle checked={!!draft.bestSeller} onChange={(v) => setD('bestSeller', v)} label="Best seller" />
                     <Toggle checked={!!draft.newArrival} onChange={(v) => setD('newArrival', v)} label="New arrival" />
                     <Toggle checked={!!draft.trending} onChange={(v) => setD('trending', v)} label="Trending" />
+                    <Toggle checked={!!draft.digital} onChange={(v) => setD('digital', v)} label="Digital" description="Nothing to ship" />
                   </div>
 
                   <div className="flex justify-end gap-2 border-t border-line pt-4">

@@ -11,11 +11,13 @@ import { Badge } from '@/components/ui/badge';
 import { Price } from '@/components/ui/price';
 import { StarRating } from '@/components/ui/star-rating';
 import { useFocusTrap } from '@/lib/use-focus-trap';
+import { imageFor, maxQuantity, unitCompareAt, unitPrice } from '@/lib/pricing';
+import { showRating } from '@/lib/social-proof';
 import { cn, compactNumber } from '@/lib/utils';
 
 export function QuickView() {
-  const { quickView, closeQuickView, openOverlay, toast } = useUI();
-  const { addLine } = useStore();
+  const { quickView, closeQuickView, openOverlay } = useUI();
+  const { addLine, lines } = useStore();
   const product = quickView;
   const trapRef = useFocusTrap<HTMLDivElement>(Boolean(product), closeQuickView);
 
@@ -36,12 +38,13 @@ export function QuickView() {
   if (!product) return null;
   const needsSize = Boolean(product.sizes?.length);
   const soldOut = product.stock <= 0;
-  const canAdd = !soldOut && (!needsSize || Boolean(size));
+  const inCart = lines.filter((l) => l.productId === product.id).reduce((sum, l) => sum + l.quantity, 0);
+  const available = Math.max(0, maxQuantity(product) - inCart);
+  const canAdd = available > 0 && (!needsSize || Boolean(size));
 
   function handleAdd() {
     if (!product || !canAdd) return;
-    addLine({ product, color, size, quantity: qty });
-    toast({ title: 'Added to cart', description: product.title, image: product.images[0].seed, variant: 'success' });
+    addLine({ product, color, size, quantity: Math.min(qty, available) });
     closeQuickView();
     openOverlay('cart');
   }
@@ -111,16 +114,18 @@ export function QuickView() {
 
               {/* Details */}
               <div className="flex flex-col overflow-y-auto p-6">
-                <div className="flex items-center gap-2 text-xs text-ink-muted">
-                  <StarRating rating={product.rating.rating} size={13} />
-                  <span>
-                    {product.rating.rating} · {compactNumber(product.rating.count)} reviews
-                  </span>
-                </div>
+                {showRating(product) && (
+                  <div className="flex items-center gap-2 text-xs text-ink-muted">
+                    <StarRating rating={product.rating.rating} size={13} />
+                    <span>
+                      {product.rating.rating} · {compactNumber(product.rating.count)} reviews
+                    </span>
+                  </div>
+                )}
                 <h2 className="mt-2 font-serif text-2xl leading-tight">{product.title}</h2>
                 {product.subtitle && <p className="mt-1 text-sm text-ink-muted">{product.subtitle}</p>}
                 <div className="mt-3">
-                  <Price amount={product.price} compareAt={product.compareAtPrice} size="lg" />
+                  <Price amount={unitPrice(product, size)} compareAt={unitCompareAt(product, size)} size="lg" />
                 </div>
                 <p className="mt-4 text-sm leading-relaxed text-ink-soft line-clamp-3">{product.description}</p>
 
@@ -178,12 +183,12 @@ export function QuickView() {
                         <Minus size={15} />
                       </button>
                       <span className="w-8 text-center tabular-nums">{qty}</span>
-                      <button onClick={() => setQty((q) => q + 1)} className="grid h-11 w-11 place-items-center text-ink-soft hover:text-ink" aria-label="Increase">
+                      <button onClick={() => setQty((q) => Math.min(Math.max(1, available), q + 1))} disabled={qty >= available} className="grid h-11 w-11 place-items-center text-ink-soft hover:text-ink disabled:opacity-40" aria-label="Increase">
                         <Plus size={15} />
                       </button>
                     </div>
                     <button onClick={handleAdd} disabled={!canAdd} className="btn-accent flex-1">
-                      {soldOut ? 'Sold out' : needsSize && !size ? 'Select a size' : 'Add to cart'}
+                      {soldOut ? 'Sold out' : available === 0 ? 'All in your cart' : needsSize && !size ? 'Select a size' : 'Add to cart'}
                       {canAdd && <Check size={16} />}
                     </button>
                   </div>

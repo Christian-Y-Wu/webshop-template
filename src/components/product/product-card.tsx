@@ -12,6 +12,8 @@ import { useStore } from '@/components/providers/store-provider';
 import { useUI } from '@/components/providers/ui-provider';
 import { siteConfig } from '@/config/site';
 import { PRODUCT_ASPECT_CATALOG } from '@/config/settings-schema';
+import { hasPriceRange, imageFor, lowestPrice } from '@/lib/pricing';
+import { showRating } from '@/lib/social-proof';
 import { cn, compactNumber } from '@/lib/utils';
 import type { Product } from '@/lib/types';
 
@@ -36,8 +38,9 @@ export function ProductCard({
   const wishlisted = isWishlisted(product.id);
   const soldOut = product.stock <= 0;
   const lowStock = !soldOut && product.stock <= (product.lowStockThreshold ?? 6);
-  const primary = product.images[0];
-  const secondary = product.images[1] ?? product.images[0];
+  // Hovering a swatch previews that colour when it has its own photo.
+  const primary = imageFor(product, activeColor);
+  const secondary = primary === product.images[0] ? (product.images[1] ?? primary) : primary;
   const needsOptions = Boolean(product.sizes?.length);
 
   function handleQuickAdd(e: React.MouseEvent) {
@@ -48,12 +51,6 @@ export function ProductCard({
       return;
     }
     addLine({ product, color: activeColor, quantity: 1 });
-    toast({
-      title: 'Added to cart',
-      description: product.title,
-      image: primary.seed,
-      variant: 'success',
-    });
     openOverlay('cart');
   }
 
@@ -160,10 +157,12 @@ export function ProductCard({
 
       {/* Details */}
       <div className="flex flex-1 flex-col pt-3.5">
-        <div className="flex items-center gap-2 text-xs text-ink-muted">
-          <StarRating rating={product.rating.rating} size={12} />
-          <span>({compactNumber(product.rating.count)})</span>
-        </div>
+        {showRating(product) && (
+          <div className="flex items-center gap-2 text-xs text-ink-muted">
+            <StarRating rating={product.rating.rating} size={12} />
+            <span>({compactNumber(product.rating.count)})</span>
+          </div>
+        )}
 
         <h3 className="mt-1.5 text-[15px] font-medium leading-snug text-ink">
           <Link href={`/products/${product.slug}`} className="link-underline">
@@ -173,7 +172,7 @@ export function ProductCard({
         {product.tagline && <p className="mt-0.5 text-xs text-ink-muted">{product.tagline}</p>}
 
         <div className="mt-2">
-          <Price amount={product.price} compareAt={product.compareAtPrice} />
+          <Price amount={lowestPrice(product)} compareAt={product.compareAtPrice} from={hasPriceRange(product)} />
         </div>
 
         {/* Color swatches */}

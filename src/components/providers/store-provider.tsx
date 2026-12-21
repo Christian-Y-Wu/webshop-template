@@ -1,9 +1,13 @@
 'use client';
 
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { siteConfig, type CurrencyConfig } from '@/config/site';
 import { analytics } from '@/lib/analytics';
 import { translate, type TranslationKey } from '@/lib/i18n/dictionaries';
+import { checkDiscount, type DiscountCheck } from '@/lib/discounts';
+import { computeTotals, type OrderTotals } from '@/lib/order-totals';
+import { buildLine, maxQuantity, refreshLines, toPricedLines } from '@/lib/pricing';
+import { getProductById } from '@/lib/data/products';
 import type { CartLine, Product } from '@/lib/types';
 
 /* ==========================================================================
@@ -24,7 +28,14 @@ interface StoreContextValue {
   // Cart
   lines: CartLine[];
   cartCount: number;
+  /** Goods + gift wrapping, before any discount. */
   subtotal: number;
+  /** What the order costs right now, discount, shipping and tax included. */
+  totals: OrderTotals;
+  /** The code in use on the cart, drawer and checkout alike ('' = none). */
+  discountCode: string;
+  applyDiscountCode: (code: string) => DiscountCheck;
+  removeDiscountCode: () => void;
   addLine: (input: AddLineInput) => void;
   updateQuantity: (id: string, quantity: number) => void;
   removeLine: (id: string) => void;
@@ -57,6 +68,7 @@ const StoreContext = createContext<StoreContextValue | null>(null);
 
 const KEYS = {
   cart: 'aura:cart',
+  discount: 'aura:discount',
   wishlist: 'aura:wishlist',
   compare: 'aura:compare',
   recent: 'aura:recent',
@@ -75,13 +87,10 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
-function lineId(productId: string, color?: string, size?: string) {
-  return [productId, color ?? '', size ?? ''].join('::');
-}
-
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
   const [lines, setLines] = useState<CartLine[]>([]);
+  const [discountCode, setDiscountCode] = useState('');
   const [wishlist, setWishlist] = useState<string[]>([]);
   const [compare, setCompare] = useState<string[]>([]);
   const [recentlyViewed, setRecentlyViewed] = useState<string[]>([]);
@@ -91,11 +100,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // Rehydrate once on mount
   useEffect(() => {
-    setLines(read(KEYS.cart, []));
+    // Saved carts can be weeks old: bring prices, photos and stock up to date,
+    // so the total on screen is the total the server will charge.
+    const cart = refreshLines(read(KEYS.cart, []));
+    setLines(cart);
+    // A shared link such as /?discount=WELCOME10 applies the code by itself.
+    const linked = new URLSearchParams(window.location.search).get('discount');
+    const saved = read(KEYS.discount, '');
+    const check = checkDiscount(linked || saved, Number.MAX_SAFE_INTEGER);
+    setDiscountCode(check.ok ? check.discount.code : '');
     setWishlist(read(KEYS.wishlist, []));
     setCompare(read(KEYS.compare, []));
     setRecentlyViewed(read(KEYS.recent, []));
-    setSavedForLater(read(KEYS.saved, []));
+    setSavedForLater(refreshLines(read(KEYS.saved, [])));
     setCurrencyCode(read(KEYS.currency, siteConfig.defaultCurrency));
     setLocale(read(KEYS.locale, siteConfig.defaultLanguage));
     setHydrated(true);
@@ -110,6 +127,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (hydrated) window.localStorage.setItem(KEYS.cart, JSON.stringify(lines));
   }, [hydrated, lines]);
+  useEffect(() => {
+    if (hydrated) window.localStorage.setItem(KEYS.discount, JSON.stringify(discountCode));
+  }, [hydrated, discountCode]);
   useEffect(() => {
     if (hydrated) window.localStorage.setItem(KEYS.wishlist, JSON.stringify(wishlist));
   }, [hydrated, wishlist]);
@@ -140,36 +160,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const addLine = (input: AddLineInput) => {
     const { product, color, size, quantity = 1, giftWrap = false } = input;
-    const id = lineId(product.id, color, size);
     // The cart is the one place that sees every add, from the product page,
     // quick view, rails and bundles alike — so the funnel event belongs here
     // rather than repeated in each of those components.
     analytics.addToCart(product, quantity);
+    const line = buildLine(product, { color, size, quantity, giftWrap });
+    const max = maxQuantity(product);
     setLines((prev) => {
-      const existing = prev.find((l) => l.id === id);
+      const existing = prev.find((l) => l.id === line.id);
       if (existing) {
-        return prev.map((l) => (l.id === id ? { ...l, quantity: l.quantity + quantity } : l));
+        return prev.map((l) => (l.id === line.id ? { ...l, quantity: Math.min(max, l.quantity + quantity) } : l));
       }
-      const newLine: CartLine = {
-        id,
-        productId: product.id,
-        title: product.title,
-        slug: product.slug,
-        price: product.price,
-        compareAtPrice: product.compareAtPrice,
-        image: product.images[0],
-        color: color ?? product.colors?.[0]?.name,
-        size,
-        quantity,
-        giftWrap,
-      };
-      return [newLine, ...prev];
+      return [{ ...line, quantity: Math.min(max, quantity) }, ...prev];
     });
   };
 
   const updateQuantity = (id: string, quantity: number) => {
     if (quantity <= 0) return removeLine(id);
-    setLines((prev) => prev.map((l) => (l.id === id ? { ...l, quantity } : l)));
+    setLines((prev) =>
+      prev.map((l) => {
+        if (l.id !== id) return l;
+        const product = getProductById(l.productId);
+        return { ...l, quantity: product ? Math.min(maxQuantity(product) || 1, quantity) : quantity };
+      }),
+    );
   };
 
   const removeLine = (id: string) => {
@@ -190,7 +204,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const toggleGiftWrap = (id: string, value: boolean) =>
     setLines((prev) => prev.map((l) => (l.id === id ? { ...l, giftWrap: value } : l)));
 
-  const clearCart = () => setLines([]);
+  const clearCart = useCallback(() => {
+    setLines([]);
+    setDiscountCode('');
+  }, []);
+
+  const applyDiscountCode = (code: string): DiscountCheck => {
+    const check = checkDiscount(code, subtotal);
+    // A code that only misses its minimum is kept, so it starts working by
+    // itself once the cart is big enough.
+    if (check.ok || check.reason === 'minimum') setDiscountCode(check.discount.code);
+    return check;
+  };
 
   const toggleFrom = (setter: React.Dispatch<React.SetStateAction<string[]>>) => (id: string) =>
     setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev]));
@@ -198,20 +223,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const addRecentlyViewed = (id: string) =>
     setRecentlyViewed((prev) => [id, ...prev.filter((x) => x !== id)].slice(0, 12));
 
+  // Read first, then update both lists: nesting one setter inside another's
+  // updater runs it twice in StrictMode.
   const saveForLater = (id: string) => {
-    setLines((prev) => {
-      const line = prev.find((l) => l.id === id);
-      if (line) setSavedForLater((s) => (s.some((x) => x.id === id) ? s : [line, ...s]));
-      return prev.filter((l) => l.id !== id);
-    });
+    const line = lines.find((l) => l.id === id);
+    if (!line) return;
+    setSavedForLater((s) => (s.some((x) => x.id === id) ? s : [line, ...s]));
+    setLines((prev) => prev.filter((l) => l.id !== id));
   };
 
   const moveToCart = (id: string) => {
-    setSavedForLater((prev) => {
-      const line = prev.find((l) => l.id === id);
-      if (line) setLines((c) => (c.some((x) => x.id === id) ? c : [line, ...c]));
-      return prev.filter((l) => l.id !== id);
-    });
+    const line = savedForLater.find((l) => l.id === id);
+    if (!line) return;
+    setLines((c) => (c.some((x) => x.id === id) ? c : [line, ...c]));
+    setSavedForLater((prev) => prev.filter((l) => l.id !== id));
   };
 
   const currency = useMemo(
@@ -220,20 +245,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const cartCount = useMemo(() => lines.reduce((sum, l) => sum + l.quantity, 0), [lines]);
-  const subtotal = useMemo(
-    () =>
-      lines.reduce(
-        (sum, l) => sum + l.price * l.quantity + (l.giftWrap ? siteConfig.giftWrapPrice : 0),
-        0,
-      ),
-    [lines],
-  );
+  const totals = useMemo(() => computeTotals(toPricedLines(lines), discountCode), [lines, discountCode]);
+  const { subtotal } = totals;
 
   const value: StoreContextValue = {
     hydrated,
     lines,
     cartCount,
     subtotal,
+    totals,
+    discountCode,
+    applyDiscountCode,
+    removeDiscountCode: () => setDiscountCode(''),
     addLine,
     updateQuantity,
     removeLine,

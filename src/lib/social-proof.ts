@@ -14,6 +14,7 @@
    ========================================================================== */
 
 import { siteConfig } from '@/config/site';
+import type { Product } from '@/lib/types';
 
 /**
  * True when the store has review numbers worth showing. False on a fresh
@@ -21,3 +22,11 @@ import { siteConfig } from '@/config/site';
  */
 export const hasSocialProof =
   siteConfig.features.reviews && siteConfig.trust.ratingCount > 0;
+
+/**
+ * Whether to show stars for one product. A product nobody has reviewed shows
+ * nothing — not five empty stars, and not a made-up five full ones.
+ */
+export function showRating(product: Pick<Product, 'rating'>): boolean {
+  return siteConfig.features.reviews && product.rating.count > 0;
+}

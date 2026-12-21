@@ -24,7 +24,7 @@ export function Toaster() {
           >
             {t.image ? (
               <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg">
-                <MediaImage seed={t.image} alt="" monogram={false} />
+                <MediaImage seed={t.image.seed} src={t.image.src} alt="" monogram={false} sizes="48px" />
               </div>
             ) : (
               <span

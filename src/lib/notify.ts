@@ -25,7 +25,7 @@ import { siteConfig } from '@/config/site';
    with a contact form pointed at nothing.
    ========================================================================== */
 
-export type NotifyKind = 'contact' | 'newsletter' | 'order';
+export type NotifyKind = 'contact' | 'newsletter' | 'order' | 'restock' | 'review';
 
 export interface NotifyPayload {
   kind: NotifyKind;

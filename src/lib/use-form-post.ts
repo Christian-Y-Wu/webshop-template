@@ -17,7 +17,7 @@ export type SubmitStatus = 'idle' | 'sending' | 'done' | 'error';
 
 const MESSAGES: Record<string, string> = {
   invalid_email: 'That email address doesn’t look right — mind checking it?',
-  missing_fields: 'Please fill in your name and message.',
+  missing_fields: 'Please fill in every field.',
   rate_limited: 'That’s a few too many attempts. Please try again in a little while.',
   delivery_failed: 'We couldn’t send that just now. Please try again, or email us directly.',
   bad_origin: 'Your browser blocked that request. Please reload the page and try again.',
@@ -109,6 +109,30 @@ export function useNewsletterSignup(source: string): NewsletterForm {
   }, []);
 
   return { status, error, demo, discountCode, subscribe, reset };
+}
+
+/** Any other small form: post the fields, track the status. */
+export function useFormPost(url: string) {
+  const [status, setStatus] = useState<SubmitStatus>('idle');
+  const [error, setError] = useState('');
+
+  const submit = useCallback(
+    async (fields: Record<string, unknown>, honeypot = '') => {
+      setStatus('sending');
+      setError('');
+      const result = await post(url, { ...fields, [HONEYPOT_FIELD]: honeypot });
+      if (!result.ok) {
+        setError(messageFor(result.error));
+        setStatus('error');
+        return false;
+      }
+      setStatus('done');
+      return true;
+    },
+    [url],
+  );
+
+  return { status, error, submit };
 }
 
 export interface ContactMessage {

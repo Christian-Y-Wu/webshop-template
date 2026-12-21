@@ -1,15 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Gift, Lock, Minus, Plus, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
+import { Gift, Lock, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import { useStore } from '@/components/providers/store-provider';
 import { useUI } from '@/components/providers/ui-provider';
 import { siteConfig } from '@/config/site';
 import { products } from '@/lib/data/products';
 import { isSingleProduct, getFeaturedProduct } from '@/lib/store-mode';
-import { findDiscount, applyDiscount } from '@/lib/discounts';
+import { DiscountField } from '@/components/cart/discount-field';
+import { ExpressCheckout } from '@/components/cart/express-checkout';
 import { useFocusTrap } from '@/lib/use-focus-trap';
 import { MediaImage } from '@/components/ui/media-image';
 import { Price } from '@/components/ui/price';
@@ -21,18 +22,8 @@ export function CartDrawer() {
   const { overlay, closeOverlay } = useUI();
   const open = overlay === 'cart';
   const trapRef = useFocusTrap<HTMLElement>(open, closeOverlay);
-  const { lines, subtotal, updateQuantity, removeLine, toggleGiftWrap, saveForLater, currency } = useStore();
-  const [discount, setDiscount] = useState('');
-  const [appliedDiscount, setAppliedDiscount] = useState<ReturnType<typeof findDiscount>>(undefined);
-  const [discountError, setDiscountError] = useState(false);
-  const discountResult = applyDiscount(subtotal, 0, appliedDiscount);
-
-  function applyDiscountCode() {
-    const found = findDiscount(discount);
-    setAppliedDiscount(found);
-    setDiscountError(!found);
-  }
-
+  const router = useRouter();
+  const { lines, subtotal, totals, updateQuantity, removeLine, toggleGiftWrap, saveForLater, currency } = useStore();
   const recommendations = products
     .filter((p) => p.bestSeller && !lines.some((l) => l.productId === p.id))
     .slice(0, 4);
@@ -94,7 +85,7 @@ export function CartDrawer() {
                           onClick={closeOverlay}
                           className="relative h-24 w-20 shrink-0 overflow-hidden rounded-xl bg-surface-muted"
                         >
-                          <MediaImage seed={line.image.seed} alt={line.image.alt} monogram={false} />
+                          <MediaImage seed={line.image.seed} src={line.image.src} alt={line.image.alt} monogram={false} />
                         </Link>
                         <div className="flex min-w-0 flex-1 flex-col">
                           <div className="flex justify-between gap-2">
@@ -150,45 +141,23 @@ export function CartDrawer() {
                   </ul>
 
                   {/* Gift wrap */}
-                  {siteConfig.features.giftWrap && (
+                  {siteConfig.features.giftWrap && lines.some((l) => !l.digital) && (
                     <label className="my-3 flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-surface p-3">
                       <input
                         type="checkbox"
                         checked={lines.some((l) => l.giftWrap)}
-                        onChange={(e) => lines.forEach((l) => toggleGiftWrap(l.id, e.target.checked))}
+                        onChange={(e) => lines.filter((l) => !l.digital).forEach((l) => toggleGiftWrap(l.id, e.target.checked))}
                         className="h-4 w-4 accent-[rgb(var(--color-accent))]"
                       />
                       <Gift size={17} className="text-accent" />
                       <span className="flex-1 text-sm text-ink-soft">Add gift wrapping</span>
-                      <span className="text-sm font-medium">{formatMoney(siteConfig.giftWrapPrice, currency)}</span>
+                      <span className="text-sm font-medium">{formatMoney(siteConfig.giftWrapPrice, currency)} / item</span>
                     </label>
                   )}
 
                   {/* Discount */}
                   <div className="my-3">
-                    <div className="flex gap-2">
-                      <div className="relative flex-1">
-                        <Tag size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-                        <input
-                          value={discount}
-                          onChange={(e) => {
-                            setDiscount(e.target.value);
-                            setDiscountError(false);
-                          }}
-                          placeholder="Discount code"
-                          className="input pl-9"
-                        />
-                      </div>
-                      <button onClick={applyDiscountCode} className="btn-outline px-5">
-                        Apply
-                      </button>
-                    </div>
-                    {appliedDiscount && (
-                      <p className="mt-2 text-xs text-success">✓ {appliedDiscount.description}</p>
-                    )}
-                    {discountError && (
-                      <p className="mt-2 text-xs text-sale">“{discount}” isn’t a valid code.</p>
-                    )}
+                    <DiscountField />
                   </div>
 
                   {/* Recommendations */}
@@ -204,7 +173,7 @@ export function CartDrawer() {
                             className="w-28 shrink-0"
                           >
                             <div className="relative aspect-[4/5] overflow-hidden rounded-xl">
-                              <MediaImage seed={p.images[0].seed} alt={p.images[0].alt} monogram={false} />
+                              <MediaImage seed={p.images[0].seed} src={p.images[0].src} alt={p.images[0].alt} monogram={false} />
                             </div>
                             <p className="mt-1.5 truncate text-xs font-medium">{p.title}</p>
                             <Price amount={p.price} size="sm" />
@@ -221,14 +190,14 @@ export function CartDrawer() {
                     <span className="text-sm text-ink-soft">Subtotal</span>
                     <span className="font-serif text-xl">{formatMoney(subtotal, currency)}</span>
                   </div>
-                  {appliedDiscount && discountResult.discountAmount > 0 && (
+                  {totals.discountAmount > 0 && (
                     <div className="mb-1 flex items-center justify-between text-sm text-success">
-                      <span>{appliedDiscount.description}</span>
-                      <span>-{formatMoney(discountResult.discountAmount, currency)}</span>
+                      <span>{totals.discountDescription}</span>
+                      <span>-{formatMoney(totals.discountAmount, currency)}</span>
                     </div>
                   )}
                   <p className="mb-3 text-xs text-ink-muted">
-                    Shipping and taxes calculated at checkout.
+                    {totals.taxIncluded ? 'Tax included. Shipping' : 'Shipping and taxes'} calculated at checkout.
                   </p>
                   <Link href="/cart" onClick={closeOverlay} className="btn-outline mb-2 w-full">
                     View cart
@@ -237,22 +206,13 @@ export function CartDrawer() {
                     <Lock size={15} /> Secure checkout
                   </Link>
 
-                  {/* Express checkout */}
-                  <div className="mt-3">
-                    <p className="mb-2 text-center text-[11px] uppercase tracking-widest text-ink-muted">
-                      Express checkout
-                    </p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {['shoppay', 'applepay', 'googlepay'].map((m) => (
-                        <button
-                          key={m}
-                          className="flex h-10 items-center justify-center rounded-lg border border-line bg-canvas text-xs font-semibold uppercase text-ink-soft transition-colors hover:border-ink"
-                        >
-                          {m === 'shoppay' ? 'Shop Pay' : m === 'applepay' ? ' Pay' : 'G Pay'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  <ExpressCheckout
+                    className="mt-3"
+                    onSelect={() => {
+                      closeOverlay();
+                      router.push('/checkout');
+                    }}
+                  />
 
                   <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-ink-muted">
                     <Lock size={12} /> Secure SSL encrypted checkout

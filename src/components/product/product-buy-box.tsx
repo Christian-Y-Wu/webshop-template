@@ -1,8 +1,7 @@
 'use client';
 
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   BadgeCheck,
   Check,
@@ -13,7 +12,6 @@ import {
   RefreshCw,
   Ruler,
   Scale,
-  Share2,
   ShieldCheck,
   Truck,
 } from 'lucide-react';
@@ -22,19 +20,25 @@ import { useUI } from '@/components/providers/ui-provider';
 import { Price } from '@/components/ui/price';
 import { StarRating } from '@/components/ui/star-rating';
 import { PaymentIcons } from '@/components/ui/payment-icons';
+import { BackInStock } from '@/components/product/back-in-stock';
+import { useProductSelection } from '@/components/product/product-selection';
+import { ShareButton } from '@/components/product/share-button';
 import { SizeGuide } from '@/components/product/size-guide';
+import { ExpressCheckout } from '@/components/cart/express-checkout';
 import { siteConfig } from '@/config/site';
 import { analytics } from '@/lib/analytics';
-import { cn, compactNumber, discountPercent } from '@/lib/utils';
+import { imageFor, maxQuantity, unitCompareAt, unitPrice } from '@/lib/pricing';
+import { showRating } from '@/lib/social-proof';
+import { cn, compactNumber, discountPercent, formatMoney } from '@/lib/utils';
 import type { Product } from '@/lib/types';
 
 export function ProductBuyBox({ product }: { product: Product }) {
-  const { addLine, toggleWishlist, isWishlisted, toggleCompare, isCompared, addRecentlyViewed } = useStore();
+  const { addLine, lines, currency, toggleWishlist, isWishlisted, toggleCompare, isCompared, addRecentlyViewed } =
+    useStore();
   const { openOverlay, toast } = useUI();
   const router = useRouter();
 
-  const [color, setColor] = useState(product.colors?.[0]?.name);
-  const [size, setSize] = useState<string | undefined>();
+  const { color, size, setColor, setSize } = useProductSelection();
   const [qty, setQty] = useState(1);
   const [sizeError, setSizeError] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
@@ -50,15 +54,24 @@ export function ProductBuyBox({ product }: { product: Product }) {
   const needsSize = Boolean(product.sizes?.length);
   const wishlisted = isWishlisted(product.id);
   const compared = isCompared(product.id);
-  const off = discountPercent(product.price, product.compareAtPrice);
+  const price = unitPrice(product, size);
+  const compareAt = unitCompareAt(product, size);
+  const off = discountPercent(price, compareAt);
+  // What's already in the cart counts against the stock too.
+  const inCart = lines.filter((l) => l.productId === product.id).reduce((sum, l) => sum + l.quantity, 0);
+  const available = Math.max(0, maxQuantity(product) - inCart);
 
-  const delivery = useMemo(() => {
-    const fmt = (d: Date) => d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    const from = new Date();
-    from.setDate(from.getDate() + 3);
-    const to = new Date();
-    to.setDate(to.getDate() + 6);
-    return `${fmt(from)} – ${fmt(to)}`;
+  // Dates depend on the visitor's clock, so they're worked out after mount:
+  // this page is prerendered, and build-time dates would be wrong by the time
+  // anyone reads them.
+  const [delivery, setDelivery] = useState('');
+  useEffect(() => {
+    const day = (offset: number) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    };
+    setDelivery(`${day(3)} – ${day(6)}`);
   }, []);
 
   function validate() {
@@ -69,11 +82,26 @@ export function ProductBuyBox({ product }: { product: Product }) {
     return true;
   }
 
-  function handleAdd(openCart = true) {
+  function add(): boolean {
+    if (soldOut || !validate()) return false;
+    if (available === 0) {
+      toast({ title: 'That’s all we have', description: `All ${product.stock} are already in your cart.` });
+      return false;
+    }
+    addLine({ product, color, size, quantity: Math.min(qty, available) });
+    return true;
+  }
+
+  function handleAdd() {
+    if (!add()) return;
+    openOverlay('cart');
+  }
+
+  /** Straight to checkout. Already in the cart in full? Then just go. */
+  function buyNow() {
     if (soldOut || !validate()) return;
-    addLine({ product, color, size, quantity: qty });
-    toast({ title: 'Added to cart', description: product.title, image: product.images[0].seed, variant: 'success' });
-    if (openCart) openOverlay('cart');
+    if (available > 0) addLine({ product, color, size, quantity: Math.min(qty, available) });
+    router.push('/checkout');
   }
 
   return (
@@ -84,19 +112,26 @@ export function ProductBuyBox({ product }: { product: Product }) {
       {product.subtitle && <p className="mt-1.5 text-ink-soft">{product.subtitle}</p>}
 
       {/* Rating */}
-      <div className="mt-3 flex items-center gap-3">
-        <StarRating rating={product.rating.rating} size={16} />
-        <a href="#reviews" className="text-sm text-ink-soft hover:text-ink">
-          {product.rating.rating} · {compactNumber(product.rating.count)} reviews
-        </a>
-      </div>
+      {showRating(product) && (
+        <div className="mt-3 flex items-center gap-3">
+          <StarRating rating={product.rating.rating} size={16} />
+          <a href="#reviews" className="text-sm text-ink-soft hover:text-ink">
+            {product.rating.rating} · {compactNumber(product.rating.count)} reviews
+          </a>
+        </div>
+      )}
 
       {/* Price */}
       <div className="mt-5 flex items-center gap-3">
-        <Price amount={product.price} compareAt={product.compareAtPrice} size="lg" />
+        <Price amount={price} compareAt={compareAt} size="lg" />
         {off > 0 && <span className="badge bg-sale text-white">Save {off}%</span>}
       </div>
-      <p className="mt-1 text-xs text-ink-muted">Tax included. Shipping calculated at checkout.</p>
+      <p className="mt-1 text-xs text-ink-muted">
+        {siteConfig.checkout.taxIncluded || siteConfig.checkout.taxRatePercent === 0
+          ? 'Tax included.'
+          : 'Tax calculated at checkout.'}
+        {!product.digital && ' Shipping calculated at checkout.'}
+      </p>
 
       {/* Colors */}
       {product.colors && (
@@ -144,6 +179,8 @@ export function ProductBuyBox({ product }: { product: Product }) {
             {product.sizes.map((s) => (
               <button
                 key={s}
+                type="button"
+                aria-pressed={size === s}
                 onClick={() => {
                   setSize(s);
                   setSizeError(false);
@@ -193,18 +230,18 @@ export function ProductBuyBox({ product }: { product: Product }) {
               <Minus size={16} />
             </button>
             <span className="w-8 text-center tabular-nums">{qty}</span>
-            <button onClick={() => setQty((q) => q + 1)} className="grid h-[52px] w-12 place-items-center text-ink-soft hover:text-ink" aria-label="Increase quantity">
+            <button onClick={() => setQty((q) => Math.min(Math.max(1, available), q + 1))} disabled={qty >= available} className="grid h-[52px] w-12 place-items-center text-ink-soft hover:text-ink disabled:opacity-40" aria-label="Increase quantity">
               <Plus size={16} />
             </button>
           </div>
-          <button onClick={() => handleAdd()} disabled={soldOut} className="btn-primary flex-1">
+          <button onClick={handleAdd} disabled={soldOut} className="btn-primary min-w-0 flex-1 px-4">
             {soldOut ? 'Sold out' : 'Add to cart'}
             {!soldOut && <span className="opacity-60">·</span>}
-            {!soldOut && <Price amount={product.price * qty} className="text-canvas" />}
+            {!soldOut && <Price amount={price * qty} className="text-inherit" />}
           </button>
         </div>
 
-        <button onClick={() => handleAdd(false)} disabled={soldOut} className="btn-accent w-full">
+        <button onClick={buyNow} disabled={soldOut} className="btn-accent w-full">
           <Lock size={15} /> Buy it now
         </button>
 
@@ -215,7 +252,7 @@ export function ProductBuyBox({ product }: { product: Product }) {
                 toggleWishlist(product.id);
                 if (!wishlisted) toast({ title: 'Saved to wishlist', description: product.title, variant: 'wishlist' });
               }}
-              className={cn('btn-outline flex-1 py-3', wishlisted && 'border-accent text-accent')}
+              className={cn('btn-outline min-w-0 flex-1 px-3 py-3', wishlisted && 'border-accent text-accent')}
             >
               <Heart size={16} className={cn(wishlisted && 'fill-accent')} />
               {wishlisted ? 'Saved' : 'Wishlist'}
@@ -224,52 +261,34 @@ export function ProductBuyBox({ product }: { product: Product }) {
           {siteConfig.features.compare && (
             <button
               onClick={() => toggleCompare(product.id)}
-              className={cn('btn-outline flex-1 py-3', compared && 'border-accent text-accent')}
+              className={cn('btn-outline min-w-0 flex-1 px-3 py-3', compared && 'border-accent text-accent')}
             >
               <Scale size={16} />
               {compared ? 'Comparing' : 'Compare'}
             </button>
           )}
-          <button className="btn-outline shrink-0 px-4 py-3" aria-label="Share">
-            <Share2 size={16} />
-          </button>
+          <ShareButton title={product.title} color={color} size={size} />
         </div>
       </div>
 
-      {/* Express checkout — sends the buyer to the same provider-backed
-          checkout; the wallet buttons are what that provider will offer. */}
-      {siteConfig.checkout.expressCheckout && !soldOut && (
+      {soldOut && siteConfig.features.backInStock && (
         <div className="mt-4">
-          <p className="mb-2 text-center text-[11px] uppercase tracking-widest text-ink-muted">— Express checkout —</p>
-          <div className="grid grid-cols-3 gap-2">
-            {['Shop Pay', 'Apple Pay', 'G Pay'].map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => {
-                  // Same validation as Add to cart — an express button that
-                  // skips the size check would send an incomplete order.
-                  if (soldOut || !validate()) return;
-                  addLine({ product, color, size, quantity: qty });
-                  router.push('/checkout');
-                }}
-                className="flex h-11 items-center justify-center rounded-xl border border-line bg-surface text-sm font-semibold text-ink-soft transition-colors hover:border-ink"
-              >
-                {m}
-              </button>
-            ))}
-          </div>
+          <BackInStock productId={product.id} variant={[color, size].filter(Boolean).join(' / ')} />
         </div>
       )}
 
+      {/* Express checkout — same size check as Add to cart, then on to the
+          provider's page, where the wallet buttons live. */}
+      {!soldOut && <ExpressCheckout onSelect={buyNow} className="mt-4" />}
+
       {/* Delivery + guarantees */}
       <div className="mt-7 space-y-3 rounded-card border border-line bg-surface p-5">
-        {siteConfig.features.deliveryEstimate && (
+        {siteConfig.features.deliveryEstimate && !product.digital && (
           <div className="flex items-start gap-3">
             <Truck size={18} className="mt-0.5 shrink-0 text-accent" />
             <div className="text-sm">
-              <p className="font-medium text-ink">Estimated delivery {delivery}</p>
-              <p className="text-ink-muted">Free shipping over ${siteConfig.freeShippingThreshold} · Carbon-neutral</p>
+              <p className="font-medium text-ink">Estimated delivery {delivery || '3–6 days'}</p>
+              <p className="text-ink-muted">Free shipping over {formatMoney(siteConfig.freeShippingThreshold, currency)} · Carbon-neutral</p>
             </div>
           </div>
         )}

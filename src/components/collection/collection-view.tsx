@@ -248,7 +248,7 @@ export function CollectionView({ products }: { products: Product[] }) {
   );
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[260px_1fr] lg:gap-12">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-12">
       {/* Desktop sidebar */}
       <aside className="hidden lg:block">
         <div className="sticky top-24">{Filters}</div>
@@ -261,16 +261,16 @@ export function CollectionView({ products }: { products: Product[] }) {
             <button onClick={() => setMobileOpen(true)} className="btn-outline gap-2 px-4 py-2.5 text-sm lg:hidden">
               <SlidersHorizontal size={15} /> Filters {activeCount > 0 && `(${activeCount})`}
             </button>
-            <p className="text-sm text-ink-muted">
+            <p className="whitespace-nowrap text-sm text-ink-muted">
               {loading ? 'Updating…' : `${filtered.length} product${filtered.length === 1 ? '' : 's'}`}
             </p>
           </div>
-          <label className="flex items-center gap-2 text-sm text-ink-muted">
-            <span className="hidden sm:inline">Sort by</span>
+          <label className="flex min-w-0 items-center gap-2 text-sm text-ink-muted">
+            <span className="sr-only sm:not-sr-only">Sort by</span>
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as typeof sort)}
-              className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-ink focus:outline-none"
+              className="min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-ink focus:outline-none"
             >
               {SORTS.map((s) => (
                 <option key={s.key} value={s.key}>

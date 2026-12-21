@@ -10,7 +10,7 @@ The complete, do-this-then-that path. Total time for a first launch:
 
 ## Step 0 — What you need
 
-- **Node 18.18+** (`node -v` to check)
+- **Node 20.9+** (`node -v` to check)
 - A **GitHub** account (to host the code)
 - A **Vercel** account (free) or any Next.js host, when you're ready to deploy
 - A **Stripe** account, when you're ready to take payments
@@ -85,7 +85,7 @@ A few content files are worth a quick pass in your editor:
 | Policy pages (shipping, returns, privacy, terms) | `src/lib/data/pages.ts` |
 | FAQ | `src/lib/data/faq.ts` |
 | Blog posts (or delete the demo ones) | `src/lib/data/blog.ts` |
-| Reviews & testimonials (replace or empty the demo ones) | `src/lib/data/reviews.ts`, `testimonials.ts` |
+| Reviews & testimonials (replace or empty the demo ones) | `src/lib/data/reviews.ts`, `testimonials.ts` — reviews you approve go in `custom-reviews.json` |
 | Collections (if you use catalog mode) | `src/lib/data/collections.ts` |
 | Header/footer navigation | `src/config/navigation.ts` |
 | UI translations | `src/lib/i18n/dictionaries.ts` |
@@ -115,6 +115,14 @@ CVC. PayPal: a sandbox buyer account. Mollie: choose "paid" on its test screen.
 
 While you're on that page, check **shipping and tax**: the template ships with
 a flat rate and an estimated tax percentage that are placeholders, not advice.
+Selling in the EU? Turn on **Prices already include tax** and fill in
+**Countries you ship to**.
+
+**Stripe: get an email per order.** In Stripe → Developers → Webhooks, add
+`https://your-store.com/api/webhooks/stripe` with the events
+`checkout.session.completed` and `checkout.session.async_payment_succeeded`,
+and put the signing secret in `STRIPE_WEBHOOK_SECRET`. The other providers need
+no setup for this, but all of them need Step 4.5.
 
 Swap to live keys **in your host's environment variables** on launch day —
 never commit them.
@@ -204,7 +212,7 @@ The template deploys anywhere Next.js runs. On Vercel:
 1. Push the repo to GitHub (with your committed settings/products JSON).
 2. **Import** the repo in Vercel — no build settings needed.
 3. Add env vars in Vercel → Settings → Environment Variables:
-   - `STRIPE_SECRET_KEY` (when ready for real payments)
+   - `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (when ready for real payments)
    - `RESEND_API_KEY` + `CONTACT_TO_EMAIL`, and/or `NOTIFY_WEBHOOK_URL` —
      without these the live contact form silently drops customer messages
    - `NEXT_PUBLIC_SITE_URL` (once you attach a custom domain)
@@ -243,8 +251,10 @@ store keeps working throughout.
 - Submit your domain in **Google Search Console** and submit `/sitemap.xml`.
 - Check a share preview (e.g. paste your URL into opengraph.xyz or a Slack DM).
 - Point the studio's social links at your real profiles.
-- Read [SECURITY.md](../SECURITY.md) — especially the two documented
-  limitations (demo customer auth, client-priced cart) and when to fix them.
+- Read [SECURITY.md](../SECURITY.md) — especially the documented
+  limitations (demo customer accounts, stock that doesn't count down) and when
+  to fix them.
+- Selling through Google Shopping? Add `/feeds/google.xml` in Merchant Center.
 
 ---
 
@@ -293,5 +303,5 @@ provider's `user / login / register / logout` interface.
 | Studio says "Read-only deploy" | You're on a deployed build. Edits happen locally via `npm run dev`, then commit + push. |
 | Save rejected with a validation list | Fix the listed fields — the API refuses to write config that would break the site (e.g. featured product that doesn't exist). |
 | Checkout button says demo mode | `STRIPE_SECRET_KEY` missing — Step 4. |
-| Real product photo doesn't load | Add the image host to `remotePatterns` in `next.config.mjs`. |
+| Real product photo doesn't load | Restart `npm run dev` after adding a product photo from a new host. For photos added in code, add the host to `remotePatterns` in `next.config.mjs`. |
 | Build fails on content validation | Read the message — it names the file, the bad reference and a suggestion. |

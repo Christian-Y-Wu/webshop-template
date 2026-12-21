@@ -1,4 +1,25 @@
-/** @type {import('next').NextConfig} */
+import { readFileSync } from 'node:fs';
+
+/**
+ * next/image refuses photos from unlisted hosts and takes the page down with
+ * it. The product file already says which hosts the store uses, so read them
+ * from there: pasting a photo URL in the Admin Studio is enough.
+ */
+function productImageHosts() {
+  try {
+    const products = JSON.parse(
+      readFileSync(new URL('./src/lib/data/custom-products.json', import.meta.url), 'utf8'),
+    );
+    const urls = products.flatMap((p) => [
+      ...(p.images ?? []).map((i) => i.src),
+      ...(p.colors ?? []).map((c) => c.image),
+    ]);
+    return [...new Set(urls.filter((u) => /^https:\/\//.test(u ?? '')).map((u) => new URL(u).hostname))];
+  } catch {
+    return [];
+  }
+}
+
 const securityHeaders = [
   // Never let browsers guess content types (blocks a class of XSS smuggling).
   { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -12,6 +33,7 @@ const securityHeaders = [
   { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' },
 ];
 
+/** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   images: {
@@ -19,6 +41,7 @@ const nextConfig = {
     remotePatterns: [
       { protocol: 'https', hostname: 'images.unsplash.com' },
       { protocol: 'https', hostname: 'picsum.photos' },
+      ...productImageHosts().map((hostname) => ({ protocol: 'https', hostname })),
     ],
   },
   eslint: {

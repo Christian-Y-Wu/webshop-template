@@ -37,6 +37,10 @@ interface AuthContextValue {
   login: (email: string) => AuthResult;
   register: (input: { firstName: string; lastName: string; email: string }) => AuthResult;
   logout: () => void;
+  /** Change the name on the account. */
+  updateProfile: (input: { firstName: string; lastName: string }) => void;
+  /** Remove the account from this browser and sign out. */
+  deleteAccount: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -103,8 +107,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   };
 
+  const updateProfile = (input: { firstName: string; lastName: string }) => {
+    if (!user || !input.firstName.trim()) return;
+    const updated = { ...user, firstName: input.firstName.trim(), lastName: input.lastName.trim() };
+    window.localStorage.setItem(
+      USERS_KEY,
+      JSON.stringify(readUsers().map((u) => (u.email === user.email ? updated : u))),
+    );
+    setUser(updated);
+  };
+
+  const deleteAccount = () => {
+    if (!user) return;
+    window.localStorage.setItem(USERS_KEY, JSON.stringify(readUsers().filter((u) => u.email !== user.email)));
+    logout();
+  };
+
   return (
-    <AuthContext.Provider value={{ user, hydrated, login, register, logout }}>
+    <AuthContext.Provider value={{ user, hydrated, login, register, logout, updateProfile, deleteAccount }}>
       {children}
     </AuthContext.Provider>
   );

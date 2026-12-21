@@ -148,6 +148,18 @@ function buildGroups(c: AdminConfig): Group[] {
           done: paymentReady,
           href: '/admin#payments',
         },
+        ...(provider === 'stripe'
+          ? [
+              {
+                id: 'stripe-webhook',
+                label: 'Paid orders reach your inbox',
+                detail: c.meta.stripeWebhookConfigured
+                  ? 'STRIPE_WEBHOOK_SECRET is set on this environment. Set it on your host too.'
+                  : 'In Stripe → Developers → Webhooks, add <your store>/api/webhooks/stripe with checkout.session.completed and checkout.session.async_payment_succeeded, then set STRIPE_WEBHOOK_SECRET. Until then, orders only show in the Stripe dashboard.',
+                done: c.meta.stripeWebhookConfigured && c.meta.notificationsConfigured,
+              },
+            ]
+          : []),
         {
           id: 'test-order',
           label: 'Test checkout end-to-end',
@@ -161,7 +173,7 @@ function buildGroups(c: AdminConfig): Group[] {
           label: 'Shipping and tax match reality',
           detail: `Currently ${e.checkout.shippingFlatRate} ${e.defaultCurrency} shipping below ${e.freeShippingThreshold}, and ${
             e.checkout.taxRatePercent
-          }% estimated tax. Both are template defaults — check them against what you actually charge.`,
+          }% tax (${e.checkout.taxIncluded ? 'already included in prices' : 'added at checkout'}). Both are template defaults — check them against what you actually charge.`,
           href: '/admin#payments',
         },
         {

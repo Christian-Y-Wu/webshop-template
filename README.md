@@ -2,7 +2,7 @@
 
 ![Screenshot of the AURA storefront](docs/screenshot.jpg)
 
-A complete, production-ready storefront template built with **Next.js 14 (App Router)**, **TypeScript** and **Tailwind CSS**. It looks and feels like a premium commercial Shopify theme (think *Prestige / Impulse / Shrine*) and is engineered to be **re-skinned for a new store in minutes** — change a few config and data files, and you have a brand-new shop.
+A complete, production-ready storefront template built with **Next.js 15 (App Router)**, **TypeScript** and **Tailwind CSS**. It looks and feels like a premium commercial Shopify theme (think *Prestige / Impulse / Shrine*) and is engineered to be **re-skinned for a new store in minutes** — change a few config and data files, and you have a brand-new shop.
 
 Niche-agnostic by design: fashion, beauty, electronics, home, fitness, supplements, pets, food, or digital goods.
 
@@ -62,8 +62,10 @@ outgrow the template; you just add products and change one line.
 - **Security-hardened** — rate-limited constant-time admin login, signed HttpOnly sessions, CSRF checks, strict security headers, validated checkout input. See [SECURITY.md](SECURITY.md).
 - **Config-driven** — brand, currencies, languages, announcements, feature flags all live in [`src/config`](src/config); your overrides live in one portable JSON file.
 - **Zero image assets required** — a deterministic placeholder system ([`MediaImage`](src/components/ui/media-image.tsx)) makes a fresh install look complete. Five art styles (studio, duotone from your accent, mesh, linen, mono), optional film grain and brand monogram, product framing and hover treatment — all set in the studio. Drop in real photos any time.
+- **Selling tools** — product comparison at `/compare`, back-in-stock requests, customer reviews you approve, prices per size, digital products, share links, a reorder button, `?discount=CODE` links and a [Google Merchant feed](src/app/feeds/google.xml/route.ts).
+- **Works in your currency** — products, shipping and discounts are priced in the store's base currency, with tax added at checkout or already included in the price (EU VAT).
 - **Commerce state** — cart, wishlist, compare, recently-viewed, save-for-later, currency & locale — all persisted to `localStorage`.
-- **Real checkout** — hosted checkout with the provider of your choice, working discount codes re-validated server-side, totals recomputed on the server before anything is charged, and an honest demo mode when nothing is configured yet (see [Taking payments](#-taking-payments)).
+- **Real checkout** — hosted checkout with the provider of your choice, discount codes (percent, fixed amount or free shipping, with an optional minimum order and last day), prices and totals worked out on the server, a success page that checks the payment with the provider, and an honest demo mode when nothing is configured yet (see [Taking payments](#-taking-payments)).
 - **Forms that actually deliver** — the contact form and every newsletter sign-up post to real API routes and arrive by email (Resend) or a JSON webhook (Zapier, Slack, a spreadsheet, your CRM). Rate-limited, honeypot-protected, same-origin checked. See [Receiving customer messages](#-receiving-customer-messages).
 - **Analytics with consent built in** — Plausible, GA4 or Umami, chosen in the studio, plus the standard ecommerce funnel (`view_item` → `add_to_cart` → `begin_checkout` → `purchase`, and search terms). Nothing loads until the visitor agrees.
 - **GDPR cookie banner** — granular categories, reject as easy as accept, re-openable from the footer. Hides itself entirely when the store sets no tracking cookies.
@@ -87,7 +89,7 @@ npm run build    # production build
 npm run start    # serve the production build
 ```
 
-Requires Node 18.18+ (tested on Node 24).
+Requires Node 20.9+.
 
 `npm run setup` is the fastest path from "cloned the repo" to a branded,
 running store — it asks a few questions, writes the answers into the config
@@ -234,7 +236,9 @@ Add a `src` to any image and the placeholder is replaced by an optimized `next/i
 images: [{ seed: 'aria-1', alt: 'Aria sweater', src: 'https://…/aria.jpg' }]
 ```
 
-Add the image host to `remotePatterns` in [`next.config.mjs`](next.config.mjs).
+Photos on products in `custom-products.json` (the Admin Studio writes this file)
+work straight away. For photos you add in code, put the host in
+`remotePatterns` in [`next.config.mjs`](next.config.mjs).
 
 ### Keep content cross-references honest
 
@@ -310,16 +314,65 @@ Adding a provider is one entry in `PAYMENT_PROVIDER_CATALOG` (the studio picks
 it up automatically, env-var status included) plus one function. Nothing else
 in the app changes.
 
-Two things are never trusted from the browser: **the totals** (shipping, tax
-and the discount are recomputed server-side by
-[`computeTotals`](src/lib/order-totals.ts) before anything is charged) and
-**the discount code** (re-validated against the configured codes). Charges
-always use `siteConfig.defaultCurrency` — the multi-currency switcher
-elsewhere is illustrative and never moves real money.
+**No amount is taken from the browser.** Prices, sizes and stock come from the
+store's own catalogue ([`pricing.ts`](src/lib/pricing.ts)); shipping, tax and
+the discount are worked out by [`computeTotals`](src/lib/order-totals.ts), the
+same function the cart uses. If the catalogue changed while someone was
+shopping, checkout stops and asks them to look at the new total instead of
+charging another amount than they saw.
+
+Charges always use `siteConfig.defaultCurrency`, and every price you enter is
+in that currency. The currency switcher converts for display at the rates in
+`site.ts`; it never changes what is charged.
+
+**Tax and delivery.** Turn on *Prices already include tax* if you quote
+EU-style VAT-inclusive prices: the tax is then shown on the order but not added
+to it. *Countries you ship to* limits both the address form and the server.
+
+### Getting told about orders
+
+Set up [a delivery channel](#-receiving-customer-messages), and each order
+arrives with its items, sizes, colours, gift wrapping, note and address:
+
+| Provider | What you need to do |
+| --- | --- |
+| Stripe | Add a webhook to `https://your-store.com/api/webhooks/stripe` with the events `checkout.session.completed` and `checkout.session.async_payment_succeeded`, and put its signing secret in `STRIPE_WEBHOOK_SECRET`. |
+| Mollie | Nothing. The webhook address is sent with each payment, which needs a public HTTPS address, so it doesn't run on localhost. |
+| PayPal | Nothing. The order is sent when the payment is captured. |
+| Bank transfer | Nothing. The order is sent when it is placed. |
+| Payment link | Not possible. The order exists only with whoever hosts the link. |
+
+Mollie and Stripe can deliver the same event twice, so check the reference
+before you pack a second parcel.
 
 PayPal note: approving an order doesn't take the money, capturing it does.
 [`/api/checkout/return`](src/app/api/checkout/return/route.ts) captures on the
 way back before showing the success page.
+
+---
+
+## 🛍 Selling tools
+
+- **Compare** — up to four products side by side at `/compare`. Rows come from
+  each product's own details, and empty rows are left out.
+- **Back in stock** — a sold-out product shows an email field. Requests reach
+  you through your delivery channel; writing to people when stock arrives is
+  up to you.
+- **Reviews** — *Write a review* sends the review to you, and nothing is
+  published by itself. The message ends with a JSON entry; paste it into
+  [`custom-reviews.json`](src/lib/data/custom-reviews.json) to approve it.
+  Your products show stars only once they have a rating.
+- **Discount links** — `https://your-store.com/?discount=CODE` applies the code
+  for the visitor.
+- **Price per size** — for gift cards or larger formats. Cards then say
+  "From …".
+- **Google Merchant feed** — `/feeds/google.xml`. Products without a real photo
+  are left out, because Google rejects them.
+- **Order history** — `/account/orders` lists orders placed from the same
+  browser, with a reorder button. It is stored on the shopper's device, not on
+  a server.
+- **Announcements** — write `{freeShipping}` in the announcement bar to show
+  your own free-shipping threshold.
 
 ---
 
@@ -408,7 +461,7 @@ The storefront emits a standard ecommerce funnel out of the box:
 | `add_to_cart` / `remove_from_cart` | the cart changes, from anywhere |
 | `view_cart` | the cart page is reached with items in it |
 | `begin_checkout` | the Pay button is pressed |
-| `purchase` | the success page loads (total comes from Stripe, not the client) |
+| `purchase` | the success page has confirmed the payment with the provider |
 | `search` | a search settles (debounced) — including zero-result terms |
 | `newsletter_signup` | any of the three sign-up forms succeeds |
 
@@ -435,7 +488,7 @@ proxy the script through your own domain so ad-blockers don't drop it.
 Product data is still static (this is a **frontend template**) — to go live with a real catalogue:
 
 - Replace the functions in [`src/lib/data/products.ts`](src/lib/data/products.ts) / `collections.ts` with fetches to **Shopify Storefront API**, Medusa, Swell, BigCommerce, etc.
-- Extend [`src/app/api/checkout/route.ts`](src/app/api/checkout/route.ts) to price line items from that backend instead of trusting the client cart.
+- Point `priceCart` in [`src/lib/pricing.ts`](src/lib/pricing.ts) at the same backend. Checkout takes its prices and stock from there. Stock is a number in a file today, so it doesn't count down when something sells.
 - Swap the demo customer auth in [`src/components/providers/auth-provider.tsx`](src/components/providers/auth-provider.tsx) for Auth.js, Clerk, Supabase Auth or your platform's customer accounts — the account UI already consumes its `user / login / register / logout` interface.
 - Push newsletter sign-ups into your ESP (Klaviyo, Mailchimp…) by adding a channel to [`src/lib/notify.ts`](src/lib/notify.ts) — or just point `NOTIFY_WEBHOOK_URL` at an automation that does it. See [Receiving customer messages](#-receiving-customer-messages).
 
@@ -447,14 +500,18 @@ The `CartLine` / `Product` types in [`src/lib/types.ts`](src/lib/types.ts) are t
 
 ```bash
 npm run validate  # content cross-reference checks (also runs before dev/build)
-npm test          # Vitest + React Testing Library smoke tests
+npm test          # Vitest + React Testing Library
+npm run typecheck
 ```
+
+[`ci.yml`](.github/workflows/ci.yml) runs the build, types, lint, tests and a
+dependency audit on every push to `main` and every pull request.
 
 ---
 
 ## 🛠 Tech
 
-Next.js 14 · React 18 · TypeScript · Tailwind CSS 3 · Framer Motion · lucide-react ·
+Next.js 15 · React 19 · TypeScript · Tailwind CSS 3 · Framer Motion · lucide-react ·
 Embla Carousel · Fuse.js (search) · Stripe · Inter + Fraunces + Space Grotesk + Playfair (`next/font`) ·
 Vitest + React Testing Library · `tsx` + `prompts` (setup/validation scripts).
 
@@ -464,7 +521,7 @@ Vitest + React Testing Library · `tsx` + `prompts` (setup/validation scripts).
 
 - [docs/SETUP-GUIDE.md](docs/SETUP-GUIDE.md) — clone → configure → deploy, step by step, plus how to reuse the template for your next store.
 - [docs/LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md) — printable go-live checklist (the live version is `/admin/launch`).
-- [SECURITY.md](SECURITY.md) — the security model, what's hardened, and the two documented limitations to fix before scaling.
+- [SECURITY.md](SECURITY.md) — the security model, what's hardened, and the documented limitations to fix before scaling.
 
 ---
 

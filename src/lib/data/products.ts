@@ -661,6 +661,8 @@ const demoProducts: Product[] = [
       { seed: 'giftcard-2', alt: 'AURA gift card envelope' },
     ],
     sizes: ['$25', '$50', '$100', '$150', '$250'],
+    sizePrices: { $25: 25, $50: 50, $100: 100, $150: 150, $250: 250 },
+    digital: true,
     collections: ['all'],
     brand: 'AURA',
     tags: ['gift card', 'gift'],

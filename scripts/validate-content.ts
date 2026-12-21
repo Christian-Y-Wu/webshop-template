@@ -15,6 +15,7 @@
 import { customProducts, products } from '../src/lib/data/products';
 import { collections } from '../src/lib/data/collections';
 import { siteConfig } from '../src/config/site';
+import { customReviews } from '../src/lib/data/reviews';
 import { validateProducts } from '../src/lib/admin/validate-products';
 
 function levenshtein(a: string, b: string): number {
@@ -121,6 +122,21 @@ if (!productSlugs.has(siteConfig.featuredProductSlug)) {
     `site.ts: featuredProductSlug "${siteConfig.featuredProductSlug}" doesn't match any product slug ` +
       `in products.ts.${suggestionSuffix(siteConfig.featuredProductSlug, productSlugs)}`,
   );
+}
+
+/* ---- Reviews (custom-reviews.json) ---------------------------------------- */
+const reviewIds = findDuplicates(customReviews.map((r) => r.id));
+if (reviewIds.length) fail(`custom-reviews.json: duplicate review id(s): ${reviewIds.join(', ')}`);
+for (const review of customReviews) {
+  if (!productIds.has(review.productId)) {
+    fail(
+      `custom-reviews.json: review "${review.id}" is for product "${review.productId}", which doesn't exist.` +
+        suggestionSuffix(review.productId, productIds),
+    );
+  }
+  if (!(review.rating >= 1 && review.rating <= 5)) {
+    fail(`custom-reviews.json: review "${review.id}" needs a rating from 1 to 5.`);
+  }
 }
 
 /* ---- Report ---------------------------------------------------------------- */

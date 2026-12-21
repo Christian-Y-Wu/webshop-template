@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { siteConfig } from '@/config/site';
 import { computeTotals } from './order-totals';
 
@@ -51,8 +51,47 @@ describe('computeTotals', () => {
     expect(t.total).toBeCloseTo(t.subtotal - t.discountAmount + t.shipping + t.tax, 6);
   });
 
+  it('free shipping takes off the shipping once, not twice', () => {
+    const plain = computeTotals([line(40)]);
+    const free = computeTotals([line(40)], 'FREESHIP');
+    expect(plain.shipping).toBeGreaterThan(0);
+    expect(free.discountCode).toBe('FREESHIP');
+    expect(plain.total - free.total).toBeCloseTo(plain.shipping, 6);
+  });
+
+  it('charges no shipping when everything is digital', () => {
+    expect(computeTotals([{ ...line(10), digital: true }]).shipping).toBe(0);
+    expect(computeTotals([{ ...line(10), digital: true }, line(10)]).shipping).toBeGreaterThan(0);
+  });
+
+  it('always adds up to the cent, as PayPal and Mollie require', () => {
+    const cents = (n: number) => Math.round(n * 100);
+    for (const price of [0.01, 9.99, 12.95, 33.33, 19.9, 74.99]) {
+      for (const qty of [1, 3, 7]) {
+        for (const code of [undefined, 'WELCOME10', 'FREESHIP']) {
+          const t = computeTotals([line(price, qty)], code);
+          for (const part of [t.subtotal, t.discountAmount, t.shipping, t.tax, t.total]) {
+            expect(part).toBe(cents(part) / 100);
+          }
+          expect(cents(t.total)).toBe(cents(t.subtotal) - cents(t.discountAmount) + cents(t.shipping) + cents(t.tax));
+        }
+      }
+    }
+  });
+
   it('never returns a negative total', () => {
     const t = computeTotals([line(10)], 'WELCOME10');
     expect(t.total).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('prices that include VAT', () => {
+  const { taxIncluded, taxRatePercent } = siteConfig.checkout;
+  afterEach(() => void Object.assign(siteConfig.checkout, { taxIncluded, taxRatePercent }));
+
+  it('reports the tax without adding it', () => {
+    Object.assign(siteConfig.checkout, { taxIncluded: true, taxRatePercent: 25 });
+    const t = computeTotals([line(100)]);
+    expect(t).toMatchObject({ tax: 20, total: 100, taxIncluded: true });
   });
 });

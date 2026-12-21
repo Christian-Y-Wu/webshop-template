@@ -10,14 +10,16 @@ export function generateStaticParams() {
   return contentPages.map((p) => ({ slug: p.slug }));
 }
 
-export function generateMetadata({ params }: { params: { slug: string } }): Metadata {
-  const page = contentPageMap.get(params.slug);
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const page = contentPageMap.get(slug);
   if (!page) return buildMetadata({ title: 'Page not found' });
   return buildMetadata({ title: page.title, description: page.intro, path: `/pages/${page.slug}` });
 }
 
-export default function ContentPageView({ params }: { params: { slug: string } }) {
-  const page = contentPageMap.get(params.slug);
+export default async function ContentPageView({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const page = contentPageMap.get(slug);
   if (!page) notFound();
 
   const isEditorial = page.layout === 'editorial';

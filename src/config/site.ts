@@ -37,7 +37,8 @@ export interface CurrencyConfig {
   code: string;
   symbol: string;
   label: string;
-  /** Multiplier applied to base (USD) prices. Purely illustrative. */
+  /** Multiplier from the store currency, for display only. The catalog holds
+   *  USD-based rates; `applyStoreSettings` rebases them on `defaultCurrency`. */
   rate: number;
   locale: string;
   flag: string;
@@ -58,9 +59,14 @@ export interface AnnouncementItem {
 export interface DiscountCode {
   code: string;
   description: string;
-  kind: 'percent' | 'freeShipping';
-  /** Percent off (0-100) when kind is 'percent'; ignored for 'freeShipping'. */
+  kind: 'percent' | 'fixed' | 'freeShipping';
+  /** Percent off (0-100) for 'percent', an amount in the store currency for
+   *  'fixed'; ignored for 'freeShipping'. */
   value?: number;
+  /** Cart subtotal required before the code works. */
+  minSubtotal?: number;
+  /** Last day the code works, as YYYY-MM-DD. */
+  expiresAt?: string;
 }
 
 export interface SiteConfig {
@@ -176,7 +182,7 @@ const defaults: SiteConfig = {
   // Kept product-neutral so the copy works in either store mode. In 'catalog'
   // mode you may want to point these at collections (e.g. /collections/sale).
   announcements: [
-    { text: 'Complimentary shipping on orders over $75 — worldwide', href: '/pages/shipping' },
+    { text: 'Complimentary shipping on orders over {freeShipping} — worldwide', href: '/pages/shipping' },
     { text: 'Secure checkout · Carbon-neutral delivery', href: '/pages/shipping' },
     { text: '30-day easy returns · Free & carbon-neutral', href: '/pages/returns' },
   ],
@@ -264,6 +270,7 @@ const defaults: SiteConfig = {
     sizeGuide: true,
     deliveryEstimate: true,
     lowStockUrgency: true,
+    backInStock: true,
   },
 
   freeShippingThreshold: 75, // base currency
@@ -342,6 +349,8 @@ const defaults: SiteConfig = {
     instructions:
       'Transfer the total to the account on your confirmation email, quoting your order number. We ship as soon as it lands.',
     taxRatePercent: 8,
+    taxIncluded: false,
+    countries: [],
     shippingFlatRate: 6.95,
     expressCheckout: true,
   },
@@ -437,8 +446,17 @@ export function applyStoreSettings(base: SiteConfig, settings: StoreSettings): S
   if (!merged.languages.some((l) => l.code === merged.defaultLanguage)) {
     merged.defaultLanguage = merged.languages[0].code;
   }
+
+  // Product prices are written in the store's own currency, so that currency's
+  // rate must be 1. Without this, a DKK store would show 128 kr. as 883 kr. at
+  // checkout and then charge 128 kr.
+  const baseRate = merged.currencies.find((c) => c.code === merged.defaultCurrency)!.rate;
+  merged.currencies = merged.currencies.map((c) => ({ ...c, rate: c.rate / baseRate }));
   return merged;
 }
 
 export const siteDefaults = defaults;
 export const siteConfig: SiteConfig = applyStoreSettings(defaults, storeSettings as StoreSettings);
+
+/** The currency prices are written and charged in. */
+export const baseCurrency: CurrencyConfig = siteConfig.currencies.find((c) => c.code === siteConfig.defaultCurrency)!;

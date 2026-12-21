@@ -6,6 +6,7 @@ import { Price } from '@/components/ui/price';
 import { useStore } from '@/components/providers/store-provider';
 import { useUI } from '@/components/providers/ui-provider';
 import { siteConfig } from '@/config/site';
+import { hasPriceRange, lowestPrice } from '@/lib/pricing';
 import { cn } from '@/lib/utils';
 import type { Product } from '@/lib/types';
 
@@ -14,7 +15,7 @@ import type { Product } from '@/lib/types';
  *  Features → Sticky add-to-cart. */
 export function StickyAddBar({ product }: { product: Product }) {
   const { addLine } = useStore();
-  const { openOverlay, toast, openQuickView, setStickyBarVisible } = useUI();
+  const { openOverlay, openQuickView, setStickyBarVisible } = useUI();
   const [visible, setVisible] = useState(false);
   const enabled = siteConfig.features.stickyAddToCart;
   const soldOut = product.stock <= 0;
@@ -42,7 +43,6 @@ export function StickyAddBar({ product }: { product: Product }) {
       return;
     }
     addLine({ product, color: product.colors?.[0]?.name, quantity: 1 });
-    toast({ title: 'Added to cart', description: product.title, image: product.images[0].seed, variant: 'success' });
     openOverlay('cart');
   }
 
@@ -58,11 +58,11 @@ export function StickyAddBar({ product }: { product: Product }) {
       <div className="container-page flex items-center justify-between gap-4 py-3">
         <div className="flex min-w-0 items-center gap-3">
           <div className="relative hidden h-12 w-11 shrink-0 overflow-hidden rounded-lg sm:block">
-            <MediaImage seed={product.images[0].seed} alt="" monogram={false} sizes="44px" />
+            <MediaImage seed={product.images[0].seed} src={product.images[0].src} alt="" monogram={false} sizes="44px" />
           </div>
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-ink">{product.title}</p>
-            <Price amount={product.price} compareAt={product.compareAtPrice} size="sm" />
+            <Price amount={lowestPrice(product)} compareAt={product.compareAtPrice} size="sm" from={hasPriceRange(product)} />
           </div>
         </div>
         <button onClick={handle} disabled={soldOut} className="btn-primary shrink-0 px-6 py-3 sm:px-10">

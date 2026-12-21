@@ -49,6 +49,7 @@ import {
   Callout,
   Chips,
   Field,
+  ListInput,
   NumberInput,
   OptionCards,
   Problems,
@@ -566,7 +567,7 @@ export function SettingsForm({
       <Section
         id="announcements"
         title="Announcements & countdown"
-        description="Rotating messages in the bar above the header, and the promotional countdown used on the homepage."
+        description="Rotating messages in the bar above the header, and the promotional countdown used on the homepage. Write {freeShipping} to show your own free-shipping threshold."
         badge={
           s.features.announcementBar ? undefined : <StatusChip tone="warn">Bar switched off</StatusChip>
         }
@@ -576,7 +577,7 @@ export function SettingsForm({
             <div key={i} className="flex gap-2">
               <TextInput
                 value={a.text}
-                placeholder="e.g. Free shipping over $75 — worldwide"
+                placeholder="e.g. Free shipping over {freeShipping} — worldwide"
                 onChange={(e) => {
                   const next = [...s.announcements];
                   next[i] = { ...next[i], text: e.target.value };
@@ -1005,10 +1006,26 @@ export function SettingsForm({
           </Field>
         </div>
         <Toggle
+          checked={s.checkout.taxIncluded}
+          onChange={(v) => set('checkout', { ...s.checkout, taxIncluded: v })}
+          label="Prices already include tax"
+          description="On for EU-style VAT: the tax is shown on the order but not added. Off adds it at checkout, US-style."
+        />
+        <Field
+          label="Countries you ship to"
+          hint="Two-letter codes, comma-separated: DK, SE, NO, DE. Leave empty to ship everywhere."
+        >
+          <ListInput
+            value={s.checkout.countries}
+            placeholder="Everywhere"
+            onChange={(v) => set('checkout', { ...s.checkout, countries: v.map((c) => c.toUpperCase()) })}
+          />
+        </Field>
+        <Toggle
           checked={s.checkout.expressCheckout}
           onChange={(v) => set('checkout', { ...s.checkout, expressCheckout: v })}
           label="Express checkout buttons"
-          description="The Apple Pay / Google Pay / Shop Pay row above the form"
+          description="Apple Pay, Google Pay and Link. Appears with Stripe, whose page also collects the address"
         />
       </Section>
       )}
@@ -1165,17 +1182,20 @@ export function SettingsForm({
                 onChange={(e) => {
                   const next = [...s.discountCodes];
                   next[i] = { ...next[i], kind: e.target.value as DiscountCode['kind'] };
+                  if (next[i].kind === 'freeShipping') delete next[i].value;
                   set('discountCodes', next);
                 }}
                 options={[
                   { value: 'percent', label: '% off' },
+                  { value: 'fixed', label: 'Amount off' },
                   { value: 'freeShipping', label: 'Free shipping' },
                 ]}
               />
-              {d.kind === 'percent' ? (
+              {d.kind !== 'freeShipping' ? (
                 <NumberInput
                   min={1}
-                  max={100}
+                  max={d.kind === 'percent' ? 100 : undefined}
+                  aria-label={d.kind === 'percent' ? 'Percent off' : `Amount off in ${s.defaultCurrency}`}
                   className="w-20"
                   value={d.value ?? ''}
                   onChange={(v) => {
@@ -1195,6 +1215,41 @@ export function SettingsForm({
               >
                 <Trash2 size={16} />
               </button>
+              <div className="col-span-full mb-2 flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-line pb-3 text-xs text-ink-muted">
+                <label className="flex items-center gap-2">
+                  Minimum order
+                  <NumberInput
+                    min={0}
+                    step="any"
+                    placeholder="none"
+                    className="w-24 py-1.5 text-sm"
+                    value={d.minSubtotal ?? ''}
+                    onChange={(v) => {
+                      const next = [...s.discountCodes];
+                      next[i] = { ...next[i], minSubtotal: v === '' || v <= 0 ? undefined : v };
+                      set('discountCodes', next);
+                    }}
+                  />
+                </label>
+                <label className="flex items-center gap-2">
+                  Last day
+                  <TextInput
+                    type="date"
+                    className="w-40 py-1.5 text-sm"
+                    value={d.expiresAt ?? ''}
+                    onChange={(e) => {
+                      const next = [...s.discountCodes];
+                      next[i] = { ...next[i], expiresAt: e.target.value || undefined };
+                      set('discountCodes', next);
+                    }}
+                  />
+                </label>
+                {d.code && (
+                  <span>
+                    Share link: <code>/?discount={d.code}</code>
+                  </span>
+                )}
+              </div>
             </div>
           ))}
           <button

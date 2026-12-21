@@ -102,7 +102,7 @@ export function draftFromConfig(c: AdminConfig): SettingsDraft {
     analytics: { ...e.analytics },
     consent: { ...e.consent },
     ai: { ...e.ai, suggestions: [...e.ai.suggestions] },
-    checkout: { ...e.checkout },
+    checkout: { ...e.checkout, countries: [...e.checkout.countries] },
     imagery: { ...e.imagery },
     payments: [...e.payments],
     hideDemoCatalog: e.hideDemoCatalog,

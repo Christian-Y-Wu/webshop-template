@@ -26,6 +26,9 @@ automatically — prefer working there). Details for every item are in the
 - [ ] Provider chosen in the studio (Stripe / PayPal / Mollie / payment link / bank transfer)
 - [ ] That provider's keys set — the studio says which are missing
 - [ ] Test order placed end-to-end (Stripe `4242 4242 4242 4242`, PayPal sandbox buyer, Mollie "paid")
+- [ ] Stripe only: webhook added and `STRIPE_WEBHOOK_SECRET` set, and the test order's email arrived
+- [ ] Base currency is the one your prices are written in
+- [ ] Prices with or without tax, and the countries you ship to, set correctly
 - [ ] Flat shipping rate and estimated tax % match what you actually charge
 - [ ] Discount codes reviewed (WELCOME10 / FREESHIP ship enabled)
 - [ ] Live keys set in the host's env vars on launch day — never committed
@@ -65,4 +68,4 @@ automatically — prefer working there). Details for every item are in the
 - [ ] Site served over HTTPS (padlock on your domain)
 - [ ] `store-settings.json` + `custom-products.json` committed
 - [ ] Lighthouse run on the deployed homepage (aim ≥ 90 across the board)
-- [ ] Read [SECURITY.md](../SECURITY.md) — know the two documented limitations
+- [ ] Read [SECURITY.md](../SECURITY.md) — know the documented limitations

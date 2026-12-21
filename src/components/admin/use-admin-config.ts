@@ -19,6 +19,7 @@ export interface AdminConfig {
   meta: {
     writable: boolean;
     stripeConfigured: boolean;
+    stripeWebhookConfigured: boolean;
     /** Per-provider env-var status, so the studio can show what's still missing. */
     paymentProviders: { value: string; missing: string[] }[];
     /** True when ANTHROPIC_API_KEY is set — gates AI chat and copy assist. */

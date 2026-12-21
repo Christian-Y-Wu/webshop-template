@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Expand, Play, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import useEmblaCarousel from 'embla-carousel-react';
 import { MediaImage } from '@/components/ui/media-image';
 import { Badge } from '@/components/ui/badge';
+import { useProductSelection } from '@/components/product/product-selection';
+import { imageFor } from '@/lib/pricing';
 import { useFocusTrap } from '@/lib/use-focus-trap';
 import { cn } from '@/lib/utils';
 import type { Product } from '@/lib/types';
@@ -16,7 +18,12 @@ export function ProductGallery({ product }: { product: Product }) {
   const [lightbox, setLightbox] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
 
-  const images = product.images;
+  const { color } = useProductSelection();
+  // Colour photos that aren't in the main set are added at the end.
+  const images = useMemo(() => {
+    const extra = (product.colors ?? []).map((c) => imageFor(product, c.name));
+    return [...product.images, ...extra.filter((img) => !product.images.includes(img))];
+  }, [product]);
   const total = images.length;
 
   // Main stage carousel — also drives the thumbnail rail and dot-thumbnails.
@@ -35,6 +42,14 @@ export function ProductGallery({ product }: { product: Product }) {
       emblaApi.off('select', onSelect);
     };
   }, [emblaApi]);
+
+  // Choosing a colour brings up its photo, when it has one of its own.
+  useEffect(() => {
+    if (!emblaApi || !product.colors?.some((c) => c.name === color && c.image)) return;
+    const wanted = imageFor(product, color).src;
+    const index = images.findIndex((i) => i.src === wanted);
+    if (index >= 0) emblaApi.scrollTo(index);
+  }, [emblaApi, color, images, product]);
 
   // Keep the lightbox showing whichever image was active when it opened,
   // and fold its own swiping back into the shared `active` index on close.
@@ -76,7 +91,7 @@ export function ProductGallery({ product }: { product: Product }) {
               aria-label={`View image ${i + 1}`}
             >
               <MediaImage seed={img.seed} src={img.src} alt={img.alt} monogram={false} sizes="80px" />
-              {product.hasVideo && i === total - 1 && (
+              {product.hasVideo && i === product.images.length - 1 && (
                 <span className="absolute inset-0 grid place-items-center bg-ink/20">
                   <Play size={16} className="fill-white text-white" />
                 </span>

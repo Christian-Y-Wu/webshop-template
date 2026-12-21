@@ -1,7 +1,20 @@
 import type { Review } from '@/lib/types';
+import { demoProductIds } from '@/lib/data/products';
+import customReviewsJson from './custom-reviews.json';
 
-/* A pool of placeholder reviews. `getReviews` maps them onto any product so
-   every PDP has believable social proof out of the box. */
+/* ==========================================================================
+   REVIEWS
+
+   YOUR reviews live in `custom-reviews.json`. A review written on a product
+   page is sent to you (email or webhook, see src/lib/notify.ts) with a JSON
+   block at the end: paste that block into the file to publish it.
+
+   The pool below is placeholder text for the DEMO products only. It is never
+   shown on a product of your own — invented customers are illegal in the EU,
+   the UK and the US, and shoppers can tell.
+   ========================================================================== */
+
+export const customReviews = customReviewsJson as unknown as Review[];
 
 const REVIEW_POOL: Omit<Review, 'id' | 'productId'>[] = [
   {
@@ -73,17 +86,28 @@ const REVIEW_POOL: Omit<Review, 'id' | 'productId'>[] = [
   },
 ];
 
-export function getReviews(productId: string, count?: number): Review[] {
-  const n = count ?? REVIEW_POOL.length;
-  return REVIEW_POOL.slice(0, n).map((r, i) => ({
-    ...r,
-    id: `${productId}-r${i}`,
-    productId,
-  }));
+export function getReviews(productId: string): Review[] {
+  const own = customReviews.filter((r) => r.productId === productId);
+  if (!demoProductIds.has(productId)) return own;
+  return [...own, ...REVIEW_POOL.map((r, i) => ({ ...r, id: `${productId}-r${i}`, productId }))];
 }
 
-/** Ratings distribution (5→1 stars) for the histogram, derived from a summary. */
-export function ratingBreakdown(average: number, total: number) {
+export interface RatingRow {
+  stars: number;
+  count: number;
+  percent: number;
+}
+
+/** Ratings distribution (5→1 stars) for the histogram. */
+export function ratingBreakdown(productId: string, average: number, total: number): RatingRow[] {
+  if (!demoProductIds.has(productId)) {
+    // Real product: count the reviews that are actually there.
+    const reviews = getReviews(productId);
+    return [5, 4, 3, 2, 1].map((stars) => {
+      const count = reviews.filter((r) => Math.round(r.rating) === stars).length;
+      return { stars, count, percent: reviews.length ? Math.round((count / reviews.length) * 100) : 0 };
+    });
+  }
   const weights = average >= 4.7 ? [0.82, 0.13, 0.03, 0.01, 0.01] : [0.62, 0.22, 0.1, 0.04, 0.02];
   return weights.map((w, i) => ({
     stars: 5 - i,

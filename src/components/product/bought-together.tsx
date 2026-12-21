@@ -12,7 +12,7 @@ import type { Product } from '@/lib/types';
 export function BoughtTogether({ product, items }: { product: Product; items: Product[] }) {
   const bundle = [product, ...items].slice(0, 3);
   const { addLine, currency } = useStore();
-  const { toast, openOverlay } = useUI();
+  const { openOverlay } = useUI();
   const [selected, setSelected] = useState<Record<string, boolean>>(
     Object.fromEntries(bundle.map((p) => [p.id, true])),
   );
@@ -22,7 +22,6 @@ export function BoughtTogether({ product, items }: { product: Product; items: Pr
 
   function addAll() {
     chosen.forEach((p) => addLine({ product: p, color: p.colors?.[0]?.name, size: p.sizes?.[0], quantity: 1 }));
-    toast({ title: `Added ${chosen.length} items to cart`, variant: 'success' });
     openOverlay('cart');
   }
 
@@ -35,9 +34,9 @@ export function BoughtTogether({ product, items }: { product: Product; items: Pr
         {/* Visual bundle */}
         <div className="flex flex-1 items-center gap-2">
           {bundle.map((p, i) => (
-            <div key={p.id} className="flex items-center gap-2">
-              <div className="relative aspect-[4/5] w-24 overflow-hidden rounded-xl sm:w-28">
-                <MediaImage seed={p.images[0].seed} alt={p.images[0].alt} monogram={false} sizes="112px" />
+            <div key={p.id} className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+              <div className="relative aspect-[4/5] w-full max-w-24 overflow-hidden rounded-xl sm:w-28 sm:max-w-none">
+                <MediaImage seed={p.images[0].seed} src={p.images[0].src} alt={p.images[0].alt} monogram={false} sizes="112px" />
               </div>
               {i < bundle.length - 1 && <Plus size={18} className="shrink-0 text-ink-muted" />}
             </div>

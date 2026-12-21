@@ -7,6 +7,7 @@ import { buildMetadata, productJsonLd, breadcrumbJsonLd } from '@/lib/seo';
 import { JsonLd } from '@/components/seo/json-ld';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { ProductGallery } from '@/components/product/product-gallery';
+import { ProductSelectionProvider } from '@/components/product/product-selection';
 import { ProductBuyBox } from '@/components/product/product-buy-box';
 import { ProductInformation } from '@/components/product/product-information';
 import { ProductReviews } from '@/components/product/product-reviews';
@@ -20,8 +21,9 @@ export function generateStaticParams() {
   return products.map((p) => ({ slug: p.slug }));
 }
 
-export function generateMetadata({ params }: { params: { slug: string } }): Metadata {
-  const product = getProduct(params.slug);
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const product = getProduct(slug);
   if (!product) return buildMetadata({ title: 'Product not found' });
   return buildMetadata({
     title: product.title,
@@ -30,8 +32,9 @@ export function generateMetadata({ params }: { params: { slug: string } }): Meta
   });
 }
 
-export default function ProductPage({ params }: { params: { slug: string } }) {
-  const product = getProduct(params.slug);
+export default async function ProductPage({ params }: { params: Promise<{ slug: string }> }) {
+  const { slug } = await params;
+  const product = getProduct(slug);
   if (!product) notFound();
 
   const related = getRelatedProducts(product, 8);
@@ -53,13 +56,15 @@ export default function ProductPage({ params }: { params: { slug: string } }) {
         <Breadcrumbs items={crumbs} className="mb-6" />
 
         {/* Gallery + buy box */}
-        <div className="grid gap-8 lg:grid-cols-2 lg:gap-14">
-          <ProductGallery product={product} />
-          <ProductBuyBox product={product} />
-        </div>
+        <ProductSelectionProvider key={product.id} product={product}>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-2 lg:gap-14">
+            <ProductGallery product={product} />
+            <ProductBuyBox product={product} />
+          </div>
+        </ProductSelectionProvider>
 
         {/* Info + bundle */}
-        <div className="mt-16 grid gap-14 lg:mt-24 lg:grid-cols-2 lg:gap-14">
+        <div className="mt-16 grid grid-cols-[minmax(0,1fr)] gap-14 lg:mt-24 lg:grid-cols-2 lg:gap-14">
           <ProductInformation product={product} />
           <div className="space-y-14">
             <BoughtTogether product={product} items={boughtTogether} />

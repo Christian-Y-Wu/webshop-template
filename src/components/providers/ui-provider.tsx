@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import type { Product } from '@/lib/types';
+import type { Product, ProductImage } from '@/lib/types';
 
 /* ==========================================================================
    UI provider — global overlays (cart drawer, mobile menu, search, quick view)
@@ -15,7 +15,7 @@ export interface Toast {
   title: string;
   description?: string;
   variant?: 'default' | 'success' | 'wishlist';
-  image?: string;
+  image?: Pick<ProductImage, 'seed' | 'src'>;
   href?: string;
   hrefLabel?: string;
 }

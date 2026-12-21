@@ -62,6 +62,27 @@ export function validateProducts(
       errors.push(`${label}: stock must be a whole number ≥ 0.`);
     }
 
+    if (p.digital !== undefined && typeof p.digital !== 'boolean') {
+      errors.push(`${label}: "digital" must be true or false.`);
+    }
+    if (p.sizePrices !== undefined) {
+      const prices = p.sizePrices as Record<string, unknown>;
+      const sizes = Array.isArray(p.sizes) ? (p.sizes as unknown[]) : [];
+      if (typeof prices !== 'object' || prices === null || Array.isArray(prices)) {
+        errors.push(`${label}: "sizePrices" must map sizes to prices.`);
+      } else {
+        for (const [size, price] of Object.entries(prices)) {
+          if (!sizes.includes(size)) errors.push(`${label}: "sizePrices" mentions "${size}", which isn't one of its sizes.`);
+          if (typeof price !== 'number' || !(price > 0)) errors.push(`${label}: the price for "${size}" must be more than zero.`);
+        }
+      }
+    }
+    for (const c of Array.isArray(p.colors) ? (p.colors as Record<string, unknown>[]) : []) {
+      if (c?.image && !(typeof c.image === 'string' && /^https?:\/\//.test(c.image))) {
+        errors.push(`${label}: the photo for colour "${String(c.name)}" must be an http(s) URL.`);
+      }
+    }
+
     if (!Array.isArray(p.images) || p.images.length === 0) {
       errors.push(`${label}: needs at least one image (a seed is enough).`);
     } else {

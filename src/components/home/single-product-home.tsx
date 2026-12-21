@@ -29,6 +29,7 @@ import { FaqHome } from '@/components/home/faq-home';
 import { NewsletterBand } from '@/components/home/newsletter-band';
 
 import { ProductGallery } from '@/components/product/product-gallery';
+import { ProductSelectionProvider } from '@/components/product/product-selection';
 import { ProductBuyBox } from '@/components/product/product-buy-box';
 import { ProductInformation } from '@/components/product/product-information';
 import { ProductReviews } from '@/components/product/product-reviews';
@@ -62,10 +63,12 @@ export function SingleProductHome() {
           )}
         </div>
 
-        <div className="grid gap-8 lg:grid-cols-2 lg:gap-14">
-          <ProductGallery product={product} />
-          <ProductBuyBox product={product} />
-        </div>
+        <ProductSelectionProvider product={product}>
+          <div className="grid gap-8 lg:grid-cols-2 lg:gap-14">
+            <ProductGallery product={product} />
+            <ProductBuyBox product={product} />
+          </div>
+        </ProductSelectionProvider>
       </section>
 
       {show.marquee && <Marquee />}

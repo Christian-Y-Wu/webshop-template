@@ -182,7 +182,7 @@ export function SearchOverlay() {
                             className="group flex items-center gap-3 rounded-2xl p-2 transition-colors hover:bg-surface-muted"
                           >
                             <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl">
-                              <MediaImage seed={p.images[0].seed} alt={p.images[0].alt} monogram={false} />
+                              <MediaImage seed={p.images[0].seed} src={p.images[0].src} alt={p.images[0].alt} monogram={false} />
                             </div>
                             <div className="min-w-0">
                               <p className="truncate text-sm font-medium text-ink">{p.title}</p>

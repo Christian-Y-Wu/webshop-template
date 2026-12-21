@@ -1,8 +1,10 @@
 import { Leaf, PackageCheck, Recycle, ShieldCheck, Truck, Sparkles } from 'lucide-react';
 import { Reveal } from '@/components/ui/reveal';
+import { baseCurrency, siteConfig } from '@/config/site';
+import { formatMoney } from '@/lib/utils';
 
 const props = [
-  { icon: Truck, title: 'Complimentary shipping', body: 'Free, carbon-neutral delivery on every order over $75, worldwide.' },
+  { icon: Truck, title: 'Complimentary shipping', body: `Free, carbon-neutral delivery on every order over ${formatMoney(siteConfig.freeShippingThreshold, baseCurrency)}.` },
   { icon: PackageCheck, title: '30-day easy returns', body: 'Changed your mind? Return anything within 30 days, on us.' },
   { icon: ShieldCheck, title: 'Secure & protected', body: 'SSL-encrypted checkout and a 2-year quality guarantee.' },
   { icon: Leaf, title: 'Responsibly made', body: 'Traceable materials and partners who share our values.' },

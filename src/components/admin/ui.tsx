@@ -262,6 +262,34 @@ export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cn('input', props.className)} />;
 }
 
+/**
+ * A comma-separated list. Keeps what was typed while the field has focus:
+ * re-rendering "S," as the parsed list ["S"] would eat the comma and make a
+ * second value impossible to type.
+ */
+export function ListInput({
+  value,
+  onChange,
+  ...props
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'> & {
+  value: string[] | undefined;
+  onChange: (v: string[]) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      {...props}
+      className={cn('input', props.className)}
+      value={draft ?? (value ?? []).join(', ')}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onChange(e.target.value.split(',').map((x) => x.trim()).filter(Boolean));
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
 export function TextArea(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea rows={3} {...props} className={cn('input resize-y', props.className)} />;
 }

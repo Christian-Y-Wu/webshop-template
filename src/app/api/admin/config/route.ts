@@ -60,6 +60,8 @@ export async function GET(req: NextRequest) {
     meta: {
       writable: writesAllowed(),
       stripeConfigured: Boolean(process.env.STRIPE_SECRET_KEY),
+      /** Paid Stripe orders are only emailed once the webhook secret is set. */
+      stripeWebhookConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET),
       // Which payment providers could actually take money right now. The
       // studio shows this next to each choice so nobody switches provider and
       // discovers the missing key only when a customer tries to pay.

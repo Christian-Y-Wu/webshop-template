@@ -5,9 +5,14 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { siteConfig } from '@/config/site';
+import { useStore } from '@/components/providers/store-provider';
+import { fillAnnouncement } from '@/lib/announcement';
+import { formatMoney } from '@/lib/utils';
 import { Countdown } from '@/components/ui/countdown';
 
 export function AnnouncementBar() {
+  const { currency } = useStore();
+  const freeShipping = formatMoney(siteConfig.freeShippingThreshold, currency);
   const items = siteConfig.announcements;
   const [index, setIndex] = useState(0);
 
@@ -17,7 +22,7 @@ export function AnnouncementBar() {
     return () => clearInterval(id);
   }, [items.length]);
 
-  const current = items[index];
+  const current = { ...items[index], text: fillAnnouncement(items[index].text, freeShipping) };
 
   return (
     <div className="relative z-40 bg-ink text-canvas">

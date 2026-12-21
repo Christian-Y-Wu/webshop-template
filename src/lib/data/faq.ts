@@ -1,11 +1,15 @@
 import type { FaqItem } from '@/lib/types';
+import { baseCurrency, siteConfig } from '@/config/site';
+import { formatMoney } from '@/lib/utils';
+
+const freeOver = formatMoney(siteConfig.freeShippingThreshold, baseCurrency);
 
 export const faqs: FaqItem[] = [
   {
     category: 'Shipping',
     question: 'How long does shipping take?',
     answer:
-      'Orders are dispatched within 1–2 business days. Standard delivery takes 3–5 business days domestically and 5–10 business days internationally. Express options are available at checkout.',
+      'Orders are dispatched within 1–2 business days. Standard delivery takes 3–5 business days domestically and 5–10 business days internationally.',
   },
   {
     category: 'Shipping',
@@ -17,19 +21,19 @@ export const faqs: FaqItem[] = [
     category: 'Shipping',
     question: 'Is shipping really free?',
     answer:
-      'Standard shipping is complimentary on all orders over $75. Below that threshold, a flat rate is shown at checkout before you pay.',
+      `Standard shipping is complimentary on all orders over ${freeOver}. Below that threshold, a flat rate is shown at checkout before you pay.`,
   },
   {
     category: 'Returns',
     question: 'What is your return policy?',
     answer:
-      'We offer free, easy returns within 30 days of delivery. Items should be unworn with tags attached. Start a return from your account and we’ll email you a prepaid label.',
+      'We offer free, easy returns within 30 days of delivery. Items should be unworn with tags attached. Write to us with your order number and we’ll email you a prepaid label.',
   },
   {
     category: 'Returns',
     question: 'How do exchanges work?',
     answer:
-      'Exchanges are free within 30 days. Select “Exchange” when starting your return and we’ll reserve your new size or colour right away so it doesn’t sell out.',
+      'Exchanges are free within 30 days. Tell us what you’d like instead and we’ll reserve your new size or colour right away so it doesn’t sell out.',
   },
   {
     category: 'Product',

@@ -1,11 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Gift, Lock, Minus, Plus, ShoppingBag, Tag, Trash2, Undo2 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef } from 'react';
+import { ArrowRight, Gift, Lock, Minus, Plus, ShoppingBag, Trash2, Undo2 } from 'lucide-react';
 import { useStore } from '@/components/providers/store-provider';
 import { MediaImage } from '@/components/ui/media-image';
 import { Price } from '@/components/ui/price';
+import { DiscountField } from '@/components/cart/discount-field';
+import { ExpressCheckout } from '@/components/cart/express-checkout';
 import { FreeShippingBar } from '@/components/ui/free-shipping-bar';
 import { PaymentIcons } from '@/components/ui/payment-icons';
 import { ProductRail } from '@/components/product/product-rail';
@@ -18,6 +21,7 @@ export function CartPageContent() {
   const {
     lines,
     subtotal,
+    totals,
     updateQuantity,
     removeLine,
     saveForLater,
@@ -26,7 +30,7 @@ export function CartPageContent() {
     currency,
     hydrated,
   } = useStore();
-  const [code, setCode] = useState('');
+  const router = useRouter();
 
   // Recorded once per visit to the cart, after rehydration — before that the
   // cart is empty and the event would report a value of zero for everyone.
@@ -40,8 +44,12 @@ export function CartPageContent() {
     );
   }, [hydrated, lines, subtotal]);
 
-  const giftWrapTotal = lines.filter((l) => l.giftWrap).length * siteConfig.giftWrapPrice;
-  const recommendations = products.filter((p) => p.bestSeller).slice(0, 8);
+  // Same rows the server charges for; the gift-wrap one is listed on its own.
+  const goodsTotal = lines.reduce((sum, l) => sum + l.price * l.quantity, 0);
+  const giftWrapTotal = subtotal - goodsTotal;
+  const recommendations = products
+    .filter((p) => p.bestSeller && !lines.some((l) => l.productId === p.id))
+    .slice(0, 8);
 
   if (!hydrated) {
     return <div className="container-page py-24 text-center text-ink-muted">Loading your cart…</div>;
@@ -94,7 +102,7 @@ export function CartPageContent() {
                     href={`/products/${line.slug}`}
                     className="relative h-32 w-24 shrink-0 overflow-hidden rounded-xl bg-surface-muted sm:h-36 sm:w-28"
                   >
-                    <MediaImage seed={line.image.seed} alt={line.image.alt} monogram={false} sizes="112px" />
+                    <MediaImage seed={line.image.seed} src={line.image.src} alt={line.image.alt} monogram={false} sizes="112px" />
                   </Link>
                   <div className="flex min-w-0 flex-1 flex-col">
                     <div className="flex justify-between gap-4">
@@ -155,7 +163,7 @@ export function CartPageContent() {
                 {savedForLater.map((line) => (
                   <li key={line.id} className="flex items-center gap-4 py-4">
                     <Link href={`/products/${line.slug}`} className="relative h-20 w-16 shrink-0 overflow-hidden rounded-lg">
-                      <MediaImage seed={line.image.seed} alt={line.image.alt} monogram={false} sizes="64px" />
+                      <MediaImage seed={line.image.seed} src={line.image.src} alt={line.image.alt} monogram={false} sizes="64px" />
                     </Link>
                     <div className="min-w-0 flex-1">
                       <Link href={`/products/${line.slug}`} className="text-sm font-medium text-ink hover:text-accent">
@@ -179,19 +187,14 @@ export function CartPageContent() {
           <div className="rounded-card border border-line bg-surface p-6">
             <h2 className="font-serif text-xl">Order summary</h2>
 
-            {/* Discount */}
-            <div className="mt-5 flex gap-2">
-              <div className="relative flex-1">
-                <Tag size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-                <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Discount or gift card" className="input pl-9" />
-              </div>
-              <button className="btn-outline px-5">Apply</button>
+            <div className="mt-5">
+              <DiscountField />
             </div>
 
             <dl className="mt-6 space-y-3 text-sm">
               <div className="flex justify-between">
                 <dt className="text-ink-soft">Subtotal</dt>
-                <dd className="font-medium">{formatMoney(subtotal - giftWrapTotal, currency)}</dd>
+                <dd className="font-medium">{formatMoney(goodsTotal, currency)}</dd>
               </div>
               {giftWrapTotal > 0 && (
                 <div className="flex justify-between">
@@ -199,37 +202,38 @@ export function CartPageContent() {
                   <dd className="font-medium">{formatMoney(giftWrapTotal, currency)}</dd>
                 </div>
               )}
+              {totals.discountAmount > 0 && (
+                <div className="flex justify-between text-success">
+                  <dt>{totals.discountDescription}</dt>
+                  <dd className="font-medium">-{formatMoney(totals.discountAmount, currency)}</dd>
+                </div>
+              )}
               <div className="flex justify-between">
                 <dt className="text-ink-soft">Shipping</dt>
-                <dd className="font-medium text-success">
-                  {subtotal >= siteConfig.freeShippingThreshold ? 'Free' : 'Calculated at checkout'}
+                <dd className={totals.shipping === 0 ? 'font-medium text-success' : 'font-medium'}>
+                  {totals.shipping === 0 ? 'Free' : formatMoney(totals.shipping, currency)}
                 </dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-ink-soft">Estimated tax</dt>
-                <dd className="text-ink-muted">Calculated at checkout</dd>
-              </div>
+              {totals.tax > 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-ink-soft">{totals.taxIncluded ? 'Tax (included)' : 'Estimated tax'}</dt>
+                  <dd className={totals.taxIncluded ? 'text-ink-muted' : 'font-medium'}>
+                    {formatMoney(totals.tax, currency)}
+                  </dd>
+                </div>
+              )}
             </dl>
 
             <div className="mt-5 flex items-center justify-between border-t border-line pt-5">
               <span className="font-medium">Total</span>
-              <span className="font-serif text-2xl">{formatMoney(subtotal, currency)}</span>
+              <span className="font-serif text-2xl">{formatMoney(totals.total, currency)}</span>
             </div>
 
             <Link href="/checkout" className="btn-accent mt-6 w-full">
               <Lock size={15} /> Secure checkout
             </Link>
 
-            <div className="mt-4">
-              <p className="mb-2 text-center text-[11px] uppercase tracking-widest text-ink-muted">Express checkout</p>
-              <div className="grid grid-cols-3 gap-2">
-                {['Shop Pay', ' Pay', 'G Pay'].map((m) => (
-                  <button key={m} className="flex h-10 items-center justify-center rounded-lg border border-line bg-canvas text-xs font-semibold text-ink-soft hover:border-ink">
-                    {m}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <ExpressCheckout className="mt-4" onSelect={() => router.push('/checkout')} />
 
             <div className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-ink-muted">
               <Lock size={12} /> SSL secured · 256-bit encryption
@@ -240,10 +244,12 @@ export function CartPageContent() {
       </div>
 
       {/* Recommendations */}
-      <div className="mt-20">
-        <p className="eyebrow mb-6">Complete your order</p>
-        <ProductRail products={recommendations} />
-      </div>
+      {recommendations.length > 0 && (
+        <div className="mt-20">
+          <p className="eyebrow mb-6">Complete your order</p>
+          <ProductRail products={recommendations} />
+        </div>
+      )}
     </div>
   );
 }

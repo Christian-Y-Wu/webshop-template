@@ -1,4 +1,9 @@
+import { baseCurrency, siteConfig } from '@/config/site';
+import { formatMoney } from '@/lib/utils';
+
 /* Editorial + policy page content. Extend or replace freely. */
+
+const money = (amount: number) => formatMoney(amount, baseCurrency);
 
 export interface ContentSection {
   heading?: string;
@@ -94,11 +99,10 @@ export const contentPages: ContentPage[] = [
       },
       {
         heading: 'Delivery times & costs',
-        paragraphs: ['We offer the following options at checkout:'],
+        paragraphs: ['What delivery costs and how long it takes:'],
         bullets: [
-          'Standard (3–5 business days) — Free over $75, otherwise $6.95',
-          'Express (1–2 business days) — $14.95',
-          'International (5–10 business days) — calculated at checkout, duties included',
+          `Domestic (3–5 business days) — free over ${money(siteConfig.freeShippingThreshold)}, otherwise ${money(siteConfig.checkout.shippingFlatRate)}`,
+          'International (5–10 business days) — the same rate',
         ],
       },
       {
@@ -121,7 +125,7 @@ export const contentPages: ContentPage[] = [
       },
       {
         heading: 'How to start a return',
-        paragraphs: ['Head to your account, open the order, and select “Return or exchange”. Follow the steps and drop your parcel at any carrier point.'],
+        paragraphs: ['Write to us from the contact page with your order number, and we’ll send you a label and the next steps.'],
         bullets: [
           'Refunds are issued to your original payment method within 5–7 business days of us receiving the item.',
           'Exchanges reserve your new size or colour immediately so it doesn’t sell out.',

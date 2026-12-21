@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { notifyOrder } from '@/lib/order-notify';
 import { paypalAccessToken, paypalApiBase } from '@/lib/payments';
 
 /* ==========================================================================
@@ -14,6 +15,51 @@ import { paypalAccessToken, paypalApiBase } from '@/lib/payments';
    ========================================================================== */
 
 export const dynamic = 'force-dynamic';
+
+interface PaypalOrder {
+  payer?: { email_address?: string };
+  purchase_units?: {
+    custom_id?: string;
+    amount?: { value: string; currency_code: string };
+    items?: { name: string; quantity: string }[];
+    shipping?: { name?: { full_name?: string }; address?: Record<string, string> };
+  }[];
+}
+
+/** Tell the owner. The money is already taken, so a failure here must never
+ *  turn a paid order into an error page; it's logged and the buyer moves on. */
+async function notifyPaid(orderId: string, accessToken: string) {
+  try {
+    const res = await fetch(`${paypalApiBase()}/v2/checkout/orders/${encodeURIComponent(orderId)}`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      cache: 'no-store',
+    });
+    const order = (await res.json()) as PaypalOrder;
+    const unit = order.purchase_units?.[0];
+    const a = unit?.shipping?.address;
+    await notifyOrder({
+      reference: orderId,
+      payment: `PayPal — paid (${orderId})`,
+      total: unit?.amount ? `${unit.amount.value} ${unit.amount.currency_code}` : 'see PayPal',
+      email: order.payer?.email_address,
+      shipTo: a
+        ? [
+            unit?.shipping?.name?.full_name,
+            a.address_line_1,
+            a.address_line_2,
+            [a.postal_code, a.admin_area_2, a.admin_area_1].filter(Boolean).join(' '),
+            a.country_code,
+          ]
+            .filter(Boolean)
+            .join(', ')
+        : undefined,
+      note: unit?.custom_id,
+      items: (unit?.items ?? []).map((i) => `${i.quantity}× ${i.name}`),
+    });
+  } catch (err) {
+    console.error(`[paypal] order ${orderId} is paid but the notification failed:`, err);
+  }
+}
 
 export async function GET(req: NextRequest) {
   const origin = req.nextUrl.origin;
@@ -47,6 +93,7 @@ export async function GET(req: NextRequest) {
       console.error(`[paypal] capture failed for ${orderId}: ${res.status}`);
       return NextResponse.redirect(`${origin}/checkout?payment=failed`);
     }
+    if (captured) await notifyPaid(orderId, accessToken);
   } catch {
     return NextResponse.redirect(`${origin}/checkout?payment=failed`);
   }

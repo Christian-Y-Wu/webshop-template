@@ -1,72 +1,89 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { siteConfig } from '@/config/site';
+import { parseCustomer } from '@/lib/customer';
+import { sameOrigin } from '@/lib/form-submission';
 import { computeTotals } from '@/lib/order-totals';
-import { startCheckout, type OrderLine } from '@/lib/payments';
+import { startCheckout } from '@/lib/payments';
+import { priceCart, toPricedLines } from '@/lib/pricing';
+import { CHECKOUT_LIMIT, rateLimit } from '@/lib/rate-limit';
 
 /* ==========================================================================
    POST /api/checkout — hand the order to whichever payment provider the store
    has configured (Admin Studio → Payments & checkout).
 
-   The route knows nothing about Stripe, PayPal or Mollie: it validates the
-   cart, recomputes the money server-side, and calls `startCheckout`. Changing
-   provider is a setting; see src/lib/payments/index.ts.
+   The route knows nothing about Stripe, PayPal or Mollie: it prices the cart,
+   checks the delivery details and calls `startCheckout`. Changing provider is
+   a setting; see src/lib/payments/index.ts.
 
-   What is trusted from the client: the titles and quantities in the cart.
-   What is NOT: shipping, tax, the discount, or the total. Those are all
-   recomputed here from the store's own settings, so a tampered request cannot
-   invent a discount or pay less than the listed price.
+   What is trusted from the client: which products, which variants, how many.
+   What is NOT: prices, titles, shipping, tax, the discount or the total. All
+   of those come from the catalogue and the store's own settings, so a tampered
+   request can only change what is ordered — never what it costs.
 
-   Line prices are still taken from the client — this is a frontend template
-   with no order backend to look them up in (see README, "Connecting a real
-   backend"). Wiring `lines` to a server-side product lookup is the one change
-   that makes this route fully authoritative.
+   Connecting a real backend? Swap `priceCart` (src/lib/pricing.ts) for a
+   lookup in it; everything downstream stays the same.
    ========================================================================== */
 
-const MAX_LINES = 100;
-const MAX_QUANTITY = 99;
-const MAX_UNIT_PRICE = 100_000;
-
-function sanitizeLines(input: unknown): OrderLine[] {
-  if (!Array.isArray(input)) return [];
-  return input
-    .slice(0, MAX_LINES)
-    .map((raw): OrderLine | null => {
-      const line = raw as Record<string, unknown>;
-      const title = typeof line?.title === 'string' ? line.title.slice(0, 200) : '';
-      const price = typeof line?.price === 'number' && Number.isFinite(line.price) ? line.price : 0;
-      const quantity =
-        typeof line?.quantity === 'number' && Number.isInteger(line.quantity) ? line.quantity : 0;
-      if (!title || price <= 0 || price > MAX_UNIT_PRICE || quantity <= 0 || quantity > MAX_QUANTITY) {
-        return null;
-      }
-      return { title, price, quantity };
-    })
-    .filter((l): l is OrderLine => l !== null);
-}
-
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => null);
-  const lines = sanitizeLines(body?.lines);
-  if (lines.length === 0) {
-    return NextResponse.json({ error: 'empty_cart' }, { status: 400 });
+  if (!sameOrigin(req.headers.get('origin'), req.headers.get('host') ?? req.nextUrl.host)) {
+    return NextResponse.json({ error: 'bad_origin' }, { status: 403 });
+  }
+  const { ok: allowed, retryAfterS } = rateLimit(CHECKOUT_LIMIT, req);
+  if (!allowed) {
+    return NextResponse.json(
+      { error: 'rate_limited', message: 'Too many attempts. Please wait a few minutes and try again.' },
+      { status: 429, headers: { 'Retry-After': String(retryAfterS) } },
+    );
   }
 
-  const totals = computeTotals(
-    lines,
-    typeof body?.discountCode === 'string' ? body.discountCode : undefined,
-  );
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
 
-  const email =
-    typeof body?.customerEmail === 'string' &&
-    body.customerEmail.includes('@') &&
-    body.customerEmail.length <= 254
-      ? body.customerEmail
-      : undefined;
+  const { lines, problems } = priceCart(body?.lines);
+  if (problems.length > 0) {
+    return NextResponse.json({ error: 'cart_changed', message: problems.join(' '), problems }, { status: 409 });
+  }
+  if (lines.length === 0) {
+    return NextResponse.json({ error: 'empty_cart', message: 'Your cart is empty.' }, { status: 400 });
+  }
+
+  const needsShipping = lines.some((l) => !l.digital);
+  // Only Stripe's hosted page can collect the address for us, and a payment
+  // link collects everything on its own page.
+  const { provider } = siteConfig.checkout;
+  const express = body?.express === true && provider === 'stripe' && siteConfig.checkout.expressCheckout;
+  const elsewhere = express || provider === 'paymentLink';
+  const { customer, errors } = parseCustomer(body?.customer, {
+    contact: !elsewhere,
+    address: needsShipping && !elsewhere,
+  });
+  if (Object.keys(errors).length > 0) {
+    return NextResponse.json(
+      { error: 'invalid_details', message: 'Please check the highlighted fields.', fields: errors },
+      { status: 400 },
+    );
+  }
+
+  const priced = toPricedLines(lines);
+  const totals = computeTotals(priced, typeof body?.discountCode === 'string' ? body.discountCode : undefined);
+
+  // The buyer agreed to the number on the button. If the shop has changed
+  // since the page loaded, show the new total instead of charging it.
+  if (typeof body?.expectedTotal === 'number' && Math.abs(body.expectedTotal - totals.total) > 0.005) {
+    return NextResponse.json(
+      {
+        error: 'cart_changed',
+        message: 'Prices or offers have changed since you opened this page. Please reload and check your total.',
+      },
+      { status: 409 },
+    );
+  }
 
   const outcome = await startCheckout({
-    lines,
+    lines: priced,
     ...totals,
-    customerEmail: email,
+    customer,
+    needsShipping,
+    express,
     origin: req.nextUrl.origin,
   });
 

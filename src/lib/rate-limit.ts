@@ -167,3 +167,24 @@ export const AI_ASSIST_LIMIT: RateLimitRule = {
   limit: 40,
   windowMs: 10 * 60 * 1000,
 };
+
+/** Checkout attempts: room for typos and second thoughts, not for scripts. */
+export const CHECKOUT_LIMIT: RateLimitRule = {
+  name: 'checkout',
+  limit: 20,
+  windowMs: 10 * 60 * 1000,
+};
+
+/** Back-in-stock requests: a shopper may want a handful of products. */
+export const RESTOCK_LIMIT: RateLimitRule = {
+  name: 'restock',
+  limit: 10,
+  windowMs: 10 * 60 * 1000,
+};
+
+/** Product reviews: nobody writes four thoughtful ones in ten minutes. */
+export const REVIEW_LIMIT: RateLimitRule = {
+  name: 'review',
+  limit: 3,
+  windowMs: 10 * 60 * 1000,
+};

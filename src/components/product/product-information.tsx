@@ -1,5 +1,6 @@
 import { Accordion, type AccordionItem } from '@/components/ui/accordion';
-import { siteConfig } from '@/config/site';
+import { baseCurrency, siteConfig } from '@/config/site';
+import { formatMoney } from '@/lib/utils';
 import type { Product } from '@/lib/types';
 
 export function ProductInformation({ product }: { product: Product }) {
@@ -55,7 +56,7 @@ export function ProductInformation({ product }: { product: Product }) {
     content: (
       <div className="space-y-2">
         <p>
-          Free carbon-neutral shipping on all orders over ${siteConfig.freeShippingThreshold}. Orders are
+          Free carbon-neutral shipping on all orders over {formatMoney(siteConfig.freeShippingThreshold, baseCurrency)}. Orders are
           dispatched within 1–2 business days, with delivery in 3–5 business days domestically and 5–10
           business days internationally.
         </p>

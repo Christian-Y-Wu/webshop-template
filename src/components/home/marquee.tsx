@@ -1,11 +1,11 @@
 import { Sparkles } from 'lucide-react';
 import { hasSocialProof } from '@/lib/social-proof';
-import { siteConfig } from '@/config/site';
-import { compactNumber } from '@/lib/utils';
+import { baseCurrency, siteConfig } from '@/config/site';
+import { compactNumber, formatMoney } from '@/lib/utils';
 
 /* Claims that are true of any store running this template. */
 const items = [
-  'Free worldwide shipping over $75',
+  `Free shipping over ${formatMoney(siteConfig.freeShippingThreshold, baseCurrency)}`,
   'Carbon-neutral delivery',
   '30-day easy returns',
   'Crafted to last',

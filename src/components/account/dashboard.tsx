@@ -1,24 +1,37 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRight, Heart, MapPin, Package, Truck } from 'lucide-react';
+import { ArrowRight, Clock, Heart, MapPin, Package } from 'lucide-react';
 import { AccountShell } from '@/components/account/account-shell';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useStore } from '@/components/providers/store-provider';
+import { useOrders } from '@/components/account/use-orders';
+import { useEffect, useState } from 'react';
+import { formatDate } from '@/lib/utils';
+import { readAddress } from '@/lib/saved-address';
 
 /**
- * Account dashboard. Orders/addresses are illustrative demo data (there is no
- * order backend in the template); the greeting and wishlist count are real.
+ * Account dashboard. Everything here is real but local: orders placed, items
+ * saved and the address remembered in this browser (the template has no order
+ * backend — see src/lib/order-history.ts).
  */
 export function AccountDashboard() {
   const { user } = useAuth();
   const { wishlist, hydrated } = useStore();
+  const orders = useOrders();
+  const [hasAddress, setHasAddress] = useState(false);
+  useEffect(() => setHasAddress(readAddress() !== null), []);
+  const latest = orders?.[0];
 
   const stats = [
-    { label: 'Total orders', value: '—', icon: Package },
-    { label: 'In transit', value: '—', icon: Truck },
+    { label: 'Total orders', value: orders ? String(orders.length) : '…', icon: Package },
+    {
+      label: 'Awaiting payment',
+      value: orders ? String(orders.filter((o) => o.status === 'Awaiting payment').length) : '…',
+      icon: Clock,
+    },
     { label: 'Wishlist items', value: hydrated ? String(wishlist.length) : '…', icon: Heart },
-    { label: 'Saved addresses', value: '—', icon: MapPin },
+    { label: 'Saved addresses', value: hasAddress ? '1' : '0', icon: MapPin },
   ];
 
   return (
@@ -47,8 +60,9 @@ export function AccountDashboard() {
           </Link>
         </div>
         <p className="mt-4 rounded-xl bg-surface-muted p-4 text-sm text-ink-soft">
-          Orders appear here once the store is connected to a commerce backend — see
-          “Connecting a real backend” in the README.
+          {latest
+            ? `Your latest order, ${latest.reference}, was placed on ${formatDate(latest.placedAt)}.`
+            : 'You haven’t ordered anything from this browser yet.'}
         </p>
       </div>
 
@@ -69,7 +83,7 @@ export function AccountDashboard() {
         >
           <div>
             <p className="font-medium text-ink">Profile settings</p>
-            <p className="text-sm text-ink-muted">Password, preferences & more</p>
+            <p className="text-sm text-ink-muted">Your name and account</p>
           </div>
           <ArrowRight size={18} className="text-ink-muted transition-transform group-hover:translate-x-1" />
         </Link>

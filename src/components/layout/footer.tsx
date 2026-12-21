@@ -4,16 +4,18 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { ArrowRight, Instagram, Facebook, Youtube, Check, Loader2, ShieldCheck, Truck, RotateCcw, Headphones } from 'lucide-react';
 import { footerNav } from '@/config/navigation';
-import { siteConfig } from '@/config/site';
+import { baseCurrency, siteConfig } from '@/config/site';
+import { formatMoney } from '@/lib/utils';
 import { CookieSettingsLink } from '@/components/marketing/cookie-consent';
 import { Logo } from '@/components/ui/logo';
 import { HoneypotField } from '@/components/ui/honeypot';
 import { PaymentIcons } from '@/components/ui/payment-icons';
 import { LocaleSwitcher } from '@/components/layout/locale-switcher';
+import { welcomeDiscount } from '@/lib/discounts';
 import { useNewsletterSignup } from '@/lib/use-form-post';
 
 const valueProps = [
-  { icon: Truck, title: 'Free shipping', body: 'On all orders over $75' },
+  { icon: Truck, title: 'Free shipping', body: `On all orders over ${formatMoney(siteConfig.freeShippingThreshold, baseCurrency)}` },
   { icon: RotateCcw, title: '30-day returns', body: 'Free & carbon-neutral' },
   { icon: ShieldCheck, title: 'Secure payments', body: 'SSL encrypted checkout' },
   { icon: Headphones, title: 'Human support', body: 'We reply within hours' },
@@ -27,7 +29,7 @@ export function Footer() {
   const sending = status === 'sending';
 
   // Only promise a discount the store actually has configured.
-  const welcome = siteConfig.discountCodes.find((d) => d.kind === 'percent' && d.value);
+  const welcome = welcomeDiscount();
 
   return (
     <footer className="mt-24 border-t border-line bg-surface">
@@ -148,7 +150,7 @@ export function Footer() {
         <div className="container-page flex flex-col items-center justify-between gap-4 py-6 md:flex-row">
           <p className="order-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-ink-muted md:order-1">
             <span>
-              © {new Date().getFullYear()} {siteConfig.legalName}. {siteConfig.name} is a demo template. All rights reserved.
+              © {new Date().getFullYear()} {siteConfig.legalName.replace(/\.$/, '')}. {siteConfig.name} is a demo template. All rights reserved.
             </span>
             {/* Withdrawing consent has to be as easy as giving it — this
                 renders only when the store actually asks for consent. */}

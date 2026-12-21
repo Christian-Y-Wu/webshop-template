@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { siteConfig } from '@/config/site';
+import { welcomeDiscount } from '@/lib/discounts';
 import { LIMITS, cleanText, isBot, isValidEmail, sameOrigin } from '@/lib/form-submission';
 import { notify } from '@/lib/notify';
 import { NEWSLETTER_LIMIT, rateLimit } from '@/lib/rate-limit';
@@ -20,8 +20,7 @@ import { NEWSLETTER_LIMIT, rateLimit } from '@/lib/rate-limit';
 
 /** The first percentage discount is treated as the welcome offer. */
 function welcomeCode(): string | null {
-  const code = siteConfig.discountCodes.find((d) => d.kind === 'percent' && d.value);
-  return code?.code ?? null;
+  return welcomeDiscount()?.code ?? null;
 }
 
 export async function POST(req: NextRequest) {

@@ -52,6 +52,10 @@ export interface Product {
   images: ProductImage[];
   colors?: ColorOption[];
   sizes?: string[];
+  /** Per-size price overrides, e.g. gift-card amounts. Missing sizes use `price`. */
+  sizePrices?: Record<string, number>;
+  /** Nothing is shipped: no delivery charge and no address at checkout. */
+  digital?: boolean;
   badges?: ProductBadge[];
   collections: string[]; // collection handles
   brand?: string;
@@ -139,4 +143,5 @@ export interface CartLine {
   size?: string;
   quantity: number;
   giftWrap?: boolean;
+  digital?: boolean;
 }

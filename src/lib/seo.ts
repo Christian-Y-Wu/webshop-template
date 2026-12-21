@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { siteConfig } from '@/config/site';
 import { siteUrl } from '@/lib/site-url';
+import { hasPriceRange, unitPrice } from '@/lib/pricing';
+import { showRating } from '@/lib/social-proof';
 import type { Product } from '@/lib/types';
 
 const BASE = siteUrl;
@@ -77,7 +79,14 @@ export function websiteJsonLd() {
 }
 
 export function productJsonLd(product: Product) {
-  const inStock = product.stock > 0;
+  const photos = product.images.flatMap((i) => (i.src ? [new URL(i.src, BASE).href] : []));
+  const url = `${BASE}/products/${product.slug}`;
+  const shared = {
+    priceCurrency: siteConfig.defaultCurrency,
+    availability: product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+    url,
+  };
+  const prices = (product.sizes ?? []).map((s) => unitPrice(product, s));
   return {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -85,18 +94,26 @@ export function productJsonLd(product: Product) {
     description: product.description,
     sku: product.id,
     brand: { '@type': 'Brand', name: product.brand ?? siteConfig.name },
-    aggregateRating: {
-      '@type': 'AggregateRating',
-      ratingValue: product.rating.rating,
-      reviewCount: product.rating.count,
-    },
-    offers: {
-      '@type': 'Offer',
-      priceCurrency: 'USD',
-      price: product.price,
-      availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-      url: `${BASE}/products/${product.slug}`,
-    },
+    ...(photos.length ? { image: photos } : {}),
+    // Google penalises stars that aren't visible on the page.
+    ...(showRating(product)
+      ? {
+          aggregateRating: {
+            '@type': 'AggregateRating',
+            ratingValue: product.rating.rating,
+            reviewCount: product.rating.count,
+          },
+        }
+      : {}),
+    offers: hasPriceRange(product)
+      ? {
+          '@type': 'AggregateOffer',
+          lowPrice: Math.min(...prices),
+          highPrice: Math.max(...prices),
+          offerCount: prices.length,
+          ...shared,
+        }
+      : { '@type': 'Offer', price: product.price, ...shared },
   };
 }
 

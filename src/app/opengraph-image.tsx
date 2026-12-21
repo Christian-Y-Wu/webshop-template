@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og';
-import { siteConfig } from '@/config/site';
+import { baseCurrency, siteConfig } from '@/config/site';
 import { hasSocialProof } from '@/lib/social-proof';
-import { compactNumber } from '@/lib/utils';
+import { compactNumber, formatMoney } from '@/lib/utils';
 
 export const runtime = 'edge';
 export const alt = `${siteConfig.name} — ${siteConfig.tagline}`;
@@ -41,7 +41,7 @@ export default function OpengraphImage() {
 
         {/* The ratings claim only appears once the store has reviews behind it. */}
         <div style={{ display: 'flex', gap: 16, fontSize: 24, color: '#4a4641', fontFamily: 'Arial, sans-serif' }}>
-          <span>Free shipping over $75</span>
+          <span>Free shipping over {formatMoney(siteConfig.freeShippingThreshold, baseCurrency)}</span>
           <span>·</span>
           <span>30-day returns</span>
           {hasSocialProof && <span>·</span>}

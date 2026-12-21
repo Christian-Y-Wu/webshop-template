@@ -7,6 +7,7 @@ import { CartDrawer } from '@/components/layout/cart-drawer';
 import { MobileMenu } from '@/components/layout/mobile-menu';
 import { SearchOverlay } from '@/components/layout/search-overlay';
 import { useIsAdminRoute } from '@/components/layout/site-chrome';
+import { CompareBar } from '@/components/product/compare-bar';
 import { QuickView } from '@/components/product/quick-view';
 import { Toaster } from '@/components/ui/toaster';
 import { BackToTop } from '@/components/ui/back-to-top';
@@ -39,6 +40,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               <MobileMenu />
               <SearchOverlay />
               <QuickView />
+              <CompareBar />
               <NewsletterPopup />
               <RecentlyPurchasedPopup />
               <ChatWidget />

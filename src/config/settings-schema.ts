@@ -21,6 +21,7 @@ import type {
   DiscountCode,
   LanguageConfig,
 } from './site';
+import { SHIPPING_COUNTRIES } from './countries';
 
 export type SiteTheme =
   | ''
@@ -74,6 +75,8 @@ export interface FeatureFlags {
   deliveryEstimate: boolean;
   /** "Only N left" warnings on cards and product pages. */
   lowStockUrgency: boolean;
+  /** "Email me when it's back" on sold-out products. */
+  backInStock: boolean;
 }
 
 /** The order the Features section renders them in, with human copy. */
@@ -90,6 +93,7 @@ export const FEATURE_CATALOG: {
   { key: 'reviews', label: 'Reviews', description: 'Review sections and star ratings', group: 'shopping' },
   { key: 'giftWrap', label: 'Gift wrapping', description: 'Paid gift-wrap option in the cart', group: 'shopping' },
   { key: 'sizeGuide', label: 'Size guide', description: 'Measurement table on products that have sizes', group: 'shopping' },
+  { key: 'backInStock', label: 'Back-in-stock alerts', description: '“Email me when it’s back” on sold-out products', group: 'shopping' },
   { key: 'infiniteScroll', label: 'Infinite scroll', description: 'Auto-load more products in collections', group: 'shopping' },
   { key: 'stickyAddToCart', label: 'Sticky add-to-cart', description: 'Buy bar that follows the visitor down the page', group: 'shopping' },
 
@@ -170,6 +174,10 @@ export interface CheckoutConfig {
   instructions: string;
   /** Estimated tax shown in the order summary, as a percentage. 0 hides it. */
   taxRatePercent: number;
+  /** Prices already include tax (EU-style VAT) instead of having it added. */
+  taxIncluded: boolean;
+  /** ISO country codes the store ships to. Empty = everywhere. */
+  countries: string[];
   /** Flat shipping charged below the free-shipping threshold. */
   shippingFlatRate: number;
   /** Show the express-checkout (Apple/Google/Shop Pay) button row. */
@@ -650,7 +658,7 @@ function sections(on: HomeSectionKey[]): HomeSections {
  * `BASE_FEATURES` are the ones every shop wants — chrome rather than tactics —
  * so a store type only has to name what makes it different.
  */
-const BASE_FEATURES: (keyof FeatureFlags)[] = ['announcementBar', 'backToTop', 'liveChat'];
+const BASE_FEATURES: (keyof FeatureFlags)[] = ['announcementBar', 'backToTop', 'liveChat', 'backInStock'];
 
 function features(on: (keyof FeatureFlags)[]): FeatureFlags {
   const wanted = new Set<keyof FeatureFlags>([...BASE_FEATURES, ...on]);
@@ -688,7 +696,7 @@ export const STORE_TYPE_CATALOG: {
         secondaryCtaHref: '/collections/best-sellers',
       },
       announcements: [
-        { text: 'Free shipping over $75 — worldwide', href: '/pages/shipping' },
+        { text: 'Free shipping over {freeShipping} — worldwide', href: '/pages/shipping' },
         { text: '30-day easy returns', href: '/pages/returns' },
       ],
       homeSections: sections(['marquee', 'featuredCollections', 'featuredProducts', 'valueProps', 'categoryGrid', 'editorial', 'testimonials', 'instagram', 'faq', 'newsletter']),
@@ -800,7 +808,7 @@ export const STORE_TYPE_CATALOG: {
         secondaryCtaHref: '/collections/best-sellers',
       },
       announcements: [
-        { text: 'Free shipping over $50', href: '/pages/shipping' },
+        { text: 'Free shipping over {freeShipping}', href: '/pages/shipping' },
         { text: 'Freshly made to order' },
       ],
       homeSections: sections(['marquee', 'featuredProducts', 'valueProps', 'categoryGrid', 'editorial', 'story', 'testimonials', 'faq', 'newsletter']),
@@ -828,7 +836,7 @@ export const STORE_TYPE_CATALOG: {
         secondaryCtaHref: '/collections/best-sellers',
       },
       announcements: [
-        { text: 'Complimentary shipping over $75', href: '/pages/shipping' },
+        { text: 'Complimentary shipping over {freeShipping}', href: '/pages/shipping' },
         { text: '30-day easy returns', href: '/pages/returns' },
       ],
       homeSections: sections(['marquee', 'featuredCollections', 'featuredProducts', 'valueProps', 'categoryGrid', 'editorial', 'story', 'testimonials', 'instagram', 'newsletter']),
@@ -1099,8 +1107,22 @@ export function validateSettings(input: unknown): string[] {
       for (const d of s.discountCodes as unknown[]) {
         const code = d as Record<string, unknown>;
         if (!code || !isString(code.code) || !code.code) errors.push('Each discount needs a "code".');
-        if (code?.kind !== 'percent' && code?.kind !== 'freeShipping') {
-          errors.push('Discount "kind" must be "percent" or "freeShipping".');
+        if (code?.kind !== 'percent' && code?.kind !== 'fixed' && code?.kind !== 'freeShipping') {
+          errors.push('Discount "kind" must be "percent", "fixed" or "freeShipping".');
+        }
+        if (code?.kind === 'fixed' && (!isFiniteNumber(code.value) || code.value <= 0)) {
+          errors.push(`Discount "${code?.code}": the amount off must be more than zero.`);
+        }
+        if (code?.minSubtotal !== undefined && (!isFiniteNumber(code.minSubtotal) || code.minSubtotal < 0)) {
+          errors.push(`Discount "${code?.code}": the minimum order must be zero or more.`);
+        }
+        if (
+          code?.expiresAt !== undefined &&
+          (!isString(code.expiresAt) ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(code.expiresAt) ||
+            Number.isNaN(Date.parse(code.expiresAt)))
+        ) {
+          errors.push(`Discount "${code?.code}": the last day must be a date like 2027-01-31.`);
         }
         if (code?.kind === 'percent' && (!isFiniteNumber(code.value) || code.value <= 0 || code.value > 100)) {
           errors.push(`Discount "${code?.code}": percent value must be between 1 and 100.`);
@@ -1263,8 +1285,17 @@ export function validateSettings(input: unknown): string[] {
           if (!PAYMENT_PROVIDERS.includes(v as PaymentProvider)) {
             errors.push(`"checkout.provider" must be one of: ${PAYMENT_PROVIDERS.join(', ')}.`);
           }
-        } else if (k === 'expressCheckout') {
-          if (typeof v !== 'boolean') errors.push('"checkout.expressCheckout" must be true or false.');
+        } else if (k === 'expressCheckout' || k === 'taxIncluded') {
+          if (typeof v !== 'boolean') errors.push(`"checkout.${k}" must be true or false.`);
+        } else if (k === 'countries') {
+          if (!Array.isArray(v)) errors.push('"checkout.countries" must be an array of country codes.');
+          else {
+            for (const code of v) {
+              if (!isString(code) || !SHIPPING_COUNTRIES.includes(code)) {
+                errors.push(`"${String(code)}" isn't a two-letter country code we can ship to.`);
+              }
+            }
+          }
         } else if (k === 'taxRatePercent' || k === 'shippingFlatRate') {
           if (!isFiniteNumber(v) || v < 0) errors.push(`"checkout.${k}" must be zero or more.`);
           else if (k === 'taxRatePercent' && v > 100) errors.push('"checkout.taxRatePercent" must be 100 or less.');

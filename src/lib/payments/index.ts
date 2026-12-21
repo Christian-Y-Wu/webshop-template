@@ -1,7 +1,10 @@
 import Stripe from 'stripe';
 import { siteConfig } from '@/config/site';
 import { PAYMENT_PROVIDER_CATALOG, type PaymentProvider } from '@/config/settings-schema';
-import { notify } from '@/lib/notify';
+import { addressLines, fullName, shippingCountries, type CustomerDetails } from '@/lib/customer';
+import { formatAmount } from '@/lib/money';
+import { money, notifyOrder } from '@/lib/order-notify';
+import type { PricedLine } from '@/lib/pricing';
 import { toStripeAmount } from '@/lib/stripe-currency';
 
 /* ==========================================================================
@@ -21,19 +24,17 @@ import { toStripeAmount } from '@/lib/stripe-currency';
    it up automatically, including its env-var status) plus one function here.
    Nothing else in the app has to change.
 
-   Two rules every provider follows:
+   Three rules every provider follows:
      · Charges are always in siteConfig.defaultCurrency. The multi-currency
        `rate` values are illustrative display-only conversions and must never
        move real money.
      · Discount codes are re-validated server-side before they reach the
        provider (see the route), so a tampered request can't invent one.
+     · The delivery address travels with the payment, so an order in the
+       provider's dashboard can be shipped without asking the buyer again.
    ========================================================================== */
 
-export interface OrderLine {
-  title: string;
-  price: number;
-  quantity: number;
-}
+export type OrderLine = PricedLine;
 
 export interface Order {
   lines: OrderLine[];
@@ -41,11 +42,17 @@ export interface Order {
   subtotal: number;
   shipping: number;
   tax: number;
+  /** Prices already contain `tax` — providers must not add it again. */
+  taxIncluded: boolean;
   /** Absolute amount off, already validated against siteConfig.discountCodes. */
   discountAmount: number;
   discountCode?: string;
   total: number;
-  customerEmail?: string;
+  customer: CustomerDetails;
+  /** False when everything in the cart is digital. */
+  needsShipping: boolean;
+  /** Wallet checkout: the provider's page collects contact and address. */
+  express?: boolean;
   /** Scheme + host of the store, for building return URLs. */
   origin: string;
 }
@@ -79,15 +86,20 @@ export function paymentsReady(): boolean {
   return missingEnvVars(provider).length === 0;
 }
 
-/** Money as a plain "12.34" string — what PayPal and Mollie both expect. */
-function decimal(amount: number): string {
-  return amount.toFixed(2);
-}
+const decimal = (amount: number) => formatAmount(amount, siteConfig.defaultCurrency);
+
+/** Tax that has to be added as its own row (zero when prices include it). */
+const addedTax = (order: Order) => (order.taxIncluded ? 0 : order.tax);
+
+const shipTo = (order: Order) =>
+  order.needsShipping && order.customer.address ? addressLines(order.customer).join(', ') : '';
+
+const itemSummary = (order: Order) => order.lines.map((l) => `${l.quantity}× ${l.title}`).join(', ');
 
 /** Human-readable order reference for offline payment. */
 function orderReference(): string {
   const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, '');
-  const noise = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const noise = crypto.randomUUID().slice(0, 6).toUpperCase();
   return `${stamp}-${noise}`;
 }
 
@@ -116,38 +128,75 @@ async function stripeCheckout(order: Order): Promise<CheckoutOutcome> {
       price_data: { currency, unit_amount: amount(order.shipping), product_data: { name: 'Shipping' } },
     });
   }
-  if (order.tax > 0) {
+  if (addedTax(order) > 0) {
     lineItems.push({
       quantity: 1,
       price_data: { currency, unit_amount: amount(order.tax), product_data: { name: 'Estimated tax' } },
     });
   }
 
-  let discounts: Stripe.Checkout.SessionCreateParams.Discount[] | undefined;
-  if (order.discountCode && order.discountAmount > 0) {
-    const coupon = await stripe.coupons.create({
-      amount_off: amount(order.discountAmount),
-      currency,
-      duration: 'once',
-      name: order.discountCode,
-    });
-    discounts = [{ coupon: coupon.id }];
-  }
-
+  const { customer } = order;
   try {
+    let discounts: Stripe.Checkout.SessionCreateParams.Discount[] | undefined;
+    if (order.discountCode && order.discountAmount > 0) {
+      const coupon = await stripe.coupons.create({
+        amount_off: amount(order.discountAmount),
+        currency,
+        duration: 'once',
+        max_redemptions: 1,
+        name: order.discountCode.slice(0, 40),
+      });
+      discounts = [{ coupon: coupon.id }];
+    }
+
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
       line_items: lineItems,
       discounts,
-      customer_email: order.customerEmail,
+      customer_email: customer.email || undefined,
+      // Read back by /api/webhooks/stripe for the order email. Stripe caps
+      // each value at 500 characters.
+      metadata: {
+        ship_to: shipTo(order).slice(0, 500),
+        phone: customer.phone,
+        note: customer.note.slice(0, 500),
+        discount_code: order.discountCode ?? '',
+      },
+      ...(order.needsShipping && order.express
+        ? {
+            shipping_address_collection: {
+              allowed_countries:
+                shippingCountries() as Stripe.Checkout.SessionCreateParams.ShippingAddressCollection.AllowedCountry[],
+            },
+          }
+        : {}),
+      ...(order.needsShipping && !order.express
+        ? {
+            payment_intent_data: {
+              shipping: {
+                name: fullName(customer),
+                phone: customer.phone || undefined,
+                address: {
+                  line1: customer.address,
+                  line2: customer.address2 || undefined,
+                  city: customer.city,
+                  state: customer.region || undefined,
+                  postal_code: customer.postalCode || undefined,
+                  country: customer.country,
+                },
+              },
+            },
+          }
+        : {}),
       success_url: `${order.origin}/checkout/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${order.origin}/checkout`,
     });
     return session.url
       ? { kind: 'redirect', url: session.url }
       : { kind: 'error', message: 'Stripe did not return a checkout URL.' };
-  } catch {
-    return { kind: 'error', message: 'Stripe rejected the order. Check the server log and your keys.' };
+  } catch (err) {
+    console.error('[stripe] checkout failed:', err instanceof Error ? err.message : err);
+    return { kind: 'error', message: 'We couldn’t start the payment. Please try again in a moment.' };
   }
 }
 
@@ -210,7 +259,7 @@ async function paypalCheckout(order: Order): Promise<CheckoutOutcome> {
               breakdown: {
                 item_total: { currency_code: currency, value: decimal(itemTotal) },
                 shipping: { currency_code: currency, value: decimal(order.shipping) },
-                tax_total: { currency_code: currency, value: decimal(order.tax) },
+                tax_total: { currency_code: currency, value: decimal(addedTax(order)) },
                 discount: { currency_code: currency, value: decimal(order.discountAmount) },
               },
             },
@@ -219,11 +268,29 @@ async function paypalCheckout(order: Order): Promise<CheckoutOutcome> {
               quantity: String(line.quantity),
               unit_amount: { currency_code: currency, value: decimal(line.price) },
             })),
+            // Up to 127 characters, echoed back on capture.
+            ...(order.customer.note ? { custom_id: order.customer.note.replace(/\s+/g, ' ').slice(0, 127) } : {}),
+            ...(order.needsShipping
+              ? {
+                  shipping: {
+                    name: { full_name: fullName(order.customer) },
+                    address: {
+                      address_line_1: order.customer.address,
+                      address_line_2: order.customer.address2 || undefined,
+                      admin_area_2: order.customer.city,
+                      admin_area_1: order.customer.region || undefined,
+                      postal_code: order.customer.postalCode || undefined,
+                      country_code: order.customer.country,
+                    },
+                  },
+                }
+              : {}),
           },
         ],
         application_context: {
           brand_name: siteConfig.name.slice(0, 127),
           user_action: 'PAY_NOW',
+          shipping_preference: order.needsShipping ? 'SET_PROVIDED_ADDRESS' : 'NO_SHIPPING',
           return_url: `${order.origin}/api/checkout/return?provider=paypal`,
           cancel_url: `${order.origin}/checkout`,
         },
@@ -243,36 +310,56 @@ async function paypalCheckout(order: Order): Promise<CheckoutOutcome> {
 }
 
 /* ---- Mollie ---------------------------------------------------------------
-   One call, one redirect. Mollie captures automatically once the buyer pays,
-   so there is no return-side capture step. */
+   Mollie captures automatically once the buyer pays, but it sends *everyone*
+   back to the same redirectUrl — paid, cancelled or failed. The payment id is
+   therefore added to that URL right after creation, so the success page can ask
+   Mollie what actually happened instead of assuming the best. */
 
 async function mollieCheckout(order: Order): Promise<CheckoutOutcome> {
   const apiKey = env('MOLLIE_API_KEY')!;
-  const description = `${siteConfig.name} order — ${order.lines
-    .map((l) => `${l.quantity}× ${l.title}`)
-    .join(', ')}`.slice(0, 255);
+  const description = `${siteConfig.name} order — ${itemSummary(order)}`.slice(0, 255);
+  const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
 
   try {
     const res = await fetch('https://api.mollie.com/v2/payments', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         amount: { currency: siteConfig.defaultCurrency.toUpperCase(), value: decimal(order.total) },
         description,
         redirectUrl: `${order.origin}/checkout/success`,
         cancelUrl: `${order.origin}/checkout`,
+        // Mollie refuses webhook URLs it can't reach, localhost included.
+        ...(order.origin.startsWith('https://')
+          ? { webhookUrl: `${order.origin}/api/webhooks/mollie` }
+          : {}),
+        // Capped at 1 kB in total by Mollie.
         metadata: {
-          email: order.customerEmail ?? null,
-          discountCode: order.discountCode ?? null,
+          email: order.customer.email,
+          phone: order.customer.phone,
+          items: itemSummary(order).slice(0, 320),
+          shipTo: shipTo(order).slice(0, 260),
+          note: order.customer.note.slice(0, 120),
+          discountCode: order.discountCode ?? '',
         },
       }),
       cache: 'no-store',
     });
 
-    const data = (await res.json()) as { _links?: { checkout?: { href?: string } } };
+    const data = (await res.json()) as { id?: string; _links?: { checkout?: { href?: string } } };
     const url = data._links?.checkout?.href;
     if (!res.ok || !url) {
       return { kind: 'error', message: 'Mollie could not create that payment. Check MOLLIE_API_KEY.' };
+    }
+    if (data.id) {
+      // Best effort: without it the success page says "we're checking" rather
+      // than claiming a payment it can't see.
+      await fetch(`https://api.mollie.com/v2/payments/${encodeURIComponent(data.id)}`, {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ redirectUrl: `${order.origin}/checkout/success?payment=${data.id}` }),
+        cache: 'no-store',
+      }).catch(() => undefined);
     }
     return { kind: 'redirect', url };
   } catch {
@@ -299,36 +386,40 @@ function paymentLinkCheckout(): CheckoutOutcome {
    same notification channels as the contact form (email via Resend and/or your
    webhook), so it lands somewhere a human will see it. */
 
-async function invoiceCheckout(order: Order): Promise<CheckoutOutcome> {
+async function invoiceCheckout(order: Order, free = false): Promise<CheckoutOutcome> {
   const reference = orderReference();
-  const currency = siteConfig.defaultCurrency;
-  const money = (value: number) => `${decimal(value)} ${currency}`;
 
-  const result = await notify({
-    kind: 'order',
-    subject: `New order ${reference} — ${money(order.total)}`,
-    replyTo: order.customerEmail,
-    fields: [
-      { label: 'Reference', value: reference },
-      { label: 'Customer', value: order.customerEmail ?? 'not provided' },
-      ...order.lines.map((line, i) => ({
-        label: `Item ${i + 1}`,
-        value: `${line.quantity}× ${line.title} — ${money(line.price * line.quantity)}`,
-      })),
+  const result = await notifyOrder({
+    reference,
+    payment: free ? 'Nothing to pay (fully discounted)' : 'Bank transfer / invoice — not paid yet',
+    total: money(order.total),
+    email: order.customer.email,
+    phone: order.customer.phone,
+    shipTo: shipTo(order),
+    note: order.customer.note,
+    items: order.lines.map((l) => `${l.quantity}× ${l.title} — ${money(l.price * l.quantity)}`),
+    breakdown: [
       { label: 'Subtotal', value: money(order.subtotal) },
       ...(order.discountAmount > 0
         ? [{ label: 'Discount', value: `${order.discountCode ?? 'code'} −${money(order.discountAmount)}` }]
         : []),
       { label: 'Shipping', value: money(order.shipping) },
-      ...(order.tax > 0 ? [{ label: 'Tax', value: money(order.tax) }] : []),
-      { label: 'Total due', value: money(order.total) },
+      ...(order.tax > 0
+        ? [{ label: order.taxIncluded ? 'Of which tax' : 'Tax', value: money(order.tax) }]
+        : []),
     ],
   });
+
+  // A channel is configured but nothing got through: the owner never saw this
+  // order, so don't tell the buyer it was placed.
+  if (!result.demo && !result.delivered) {
+    return { kind: 'error', message: 'We couldn’t register your order just now. Please try again in a moment.' };
+  }
 
   return {
     kind: 'placed',
     reference,
-    instructions: siteConfig.checkout.instructions,
+    instructions: free ? '' : siteConfig.checkout.instructions,
     delivered: result.delivered,
   };
 }
@@ -350,6 +441,9 @@ export async function startCheckout(order: Order): Promise<CheckoutOutcome> {
   if (missing.length > 0) {
     return { kind: 'unavailable', reason: 'not_configured', provider, missing };
   }
+
+  // A 100%-off order has nothing to charge, and providers refuse a zero total.
+  if (order.total <= 0 && provider !== 'paymentLink') return invoiceCheckout(order, true);
 
   switch (provider) {
     case 'stripe':

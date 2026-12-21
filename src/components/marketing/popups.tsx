@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Loader2, ShoppingBag, X } from 'lucide-react';
+import { welcomeDiscount } from '@/lib/discounts';
 import { siteConfig } from '@/config/site';
 import { HoneypotField } from '@/components/ui/honeypot';
 import { MediaImage } from '@/components/ui/media-image';
@@ -29,7 +30,7 @@ export function NewsletterPopup() {
   // The offer headline and the revealed code both come from the store's
   // discount list, so editing WELCOME10 in the Admin Studio can never leave
   // the popup promising a code that doesn't exist.
-  const welcome = siteConfig.discountCodes.find((d) => d.kind === 'percent' && d.value);
+  const welcome = welcomeDiscount();
 
   // Read live inside the retry closure below, so the popup doesn't need to
   // restart its 6s timer (and forget it already waited) every time some
