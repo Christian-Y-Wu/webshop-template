@@ -23,7 +23,7 @@ export function AnnouncementBar() {
     <div className="relative z-40 bg-ink text-canvas">
       <div className="container-page flex h-10 items-center justify-between gap-4 text-xs">
         {/* Left: countdown (desktop) */}
-        <div className="hidden w-52 items-center gap-2 text-canvas/70 md:flex">
+        <div className="hidden w-72 items-center gap-2 whitespace-nowrap text-canvas/70 md:flex">
           <span className="tracking-wide">{siteConfig.countdownLabel}</span>
           <Countdown to={siteConfig.countdownTo} className="text-canvas" />
         </div>
@@ -71,7 +71,7 @@ export function AnnouncementBar() {
         </div>
 
         {/* Right: quick links (desktop) */}
-        <div className="hidden w-52 items-center justify-end gap-4 text-canvas/70 md:flex">
+        <div className="hidden w-72 items-center justify-end gap-4 text-canvas/70 md:flex">
           <Link href="/pages/shipping" className="transition-colors hover:text-canvas">
             Shipping
           </Link>

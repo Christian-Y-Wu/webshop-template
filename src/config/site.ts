@@ -181,7 +181,7 @@ const defaults: SiteConfig = {
     { text: '30-day easy returns · Free & carbon-neutral', href: '/pages/returns' },
   ],
   /** ISO date the promotional countdown counts down to. */
-  countdownTo: '2026-08-31T23:59:59',
+  countdownTo: '2027-12-31T23:59:59',
   countdownLabel: 'Launch offer ends in',
 
   // ---- Homepage content ---------------------------------------------------

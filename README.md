@@ -1,5 +1,7 @@
 # AURA — Premium Webshop Template
 
+![Screenshot of the AURA storefront](docs/screenshot.jpg)
+
 A complete, production-ready storefront template built with **Next.js 14 (App Router)**, **TypeScript** and **Tailwind CSS**. It looks and feels like a premium commercial Shopify theme (think *Prestige / Impulse / Shrine*) and is engineered to be **re-skinned for a new store in minutes** — change a few config and data files, and you have a brand-new shop.
 
 Niche-agnostic by design: fashion, beauty, electronics, home, fitness, supplements, pets, food, or digital goods.
