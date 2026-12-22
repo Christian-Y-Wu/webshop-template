@@ -10,6 +10,16 @@ export function findDiscount(code: string): DiscountCode | undefined {
 /** Why a code the store knows doesn't apply to this cart. */
 export type DiscountProblem = 'unknown' | 'not_started' | 'expired' | 'minimum' | 'no_match';
 
+function live(discount: DiscountCode, now = new Date()): boolean {
+  const today = now.toISOString().slice(0, 10);
+  return !(discount.startsAt && today < discount.startsAt) && !(discount.endsAt && today > discount.endsAt);
+}
+
+/** The offer promised to new subscribers: the first money-off code that works. */
+export function welcomeDiscount(now?: Date): DiscountCode | undefined {
+  return siteConfig.discountCodes.find((d) => d.kind === 'percent' && Boolean(d.value) && !d.collection && live(d, now));
+}
+
 export interface DiscountLine {
   price: number;
   quantity: number;

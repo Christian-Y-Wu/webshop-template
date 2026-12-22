@@ -1,6 +1,28 @@
 import { siteConfig } from '@/config/site';
+import { quoteShipping } from '@/lib/shipping';
+import { baseCurrency, formatMoney } from '@/lib/utils';
 
 /* Editorial + policy page content. Extend or replace freely. */
+
+/* Prices and days come from your settings, so these pages and the checkout
+   can't disagree. */
+const money = (amount: number) => formatMoney(amount, baseCurrency);
+const days = siteConfig.trust.guaranteeDays;
+
+function deliveryCosts(): string[] {
+  const { shippingZones } = siteConfig.checkout;
+  const line = (name: string, rate: number, freeOver: number | null, estimate?: string) =>
+    `${name}${estimate ? ` (${estimate})` : ''}: ${rate > 0 ? money(rate) : 'free'}${
+      rate > 0 && freeOver ? `, and free over ${money(freeOver)}` : ''
+    }`;
+  if (shippingZones.length === 0) {
+    const { price, freeOver } = quoteShipping(0.01);
+    return [line('Standard delivery', price, freeOver, '3–5 business days, 5–10 abroad')];
+  }
+  return shippingZones.map((z) =>
+    line(z.name, z.rate, z.freeOver === undefined ? siteConfig.freeShippingThreshold : z.freeOver, z.estimate),
+  );
+}
 
 export interface ContentSection {
   heading?: string;
@@ -96,16 +118,12 @@ export const contentPages: ContentPage[] = [
       },
       {
         heading: 'Delivery times & costs',
-        paragraphs: ['We offer the following options at checkout:'],
-        bullets: [
-          'Standard (3–5 business days) — Free over $75, otherwise $6.95',
-          'Express (1–2 business days) — $14.95',
-          'International (5–10 business days) — calculated at checkout, duties included',
-        ],
+        paragraphs: ['The checkout shows the price before you pay.'],
+        bullets: deliveryCosts(),
       },
       {
         heading: 'Where we ship',
-        paragraphs: ['We ship to over 60 countries worldwide. The checkout only offers the countries we deliver to.'],
+        paragraphs: ['The checkout only offers the countries we deliver to. Outside our own customs area, duties may be charged on arrival.'],
       },
     ],
   },
@@ -113,13 +131,13 @@ export const contentPages: ContentPage[] = [
     slug: 'returns',
     title: 'Returns & Exchanges',
     eyebrow: 'Help',
-    intro: 'Not quite right? No problem. We offer free, easy returns within 30 days.',
+    intro: `Not quite right? No problem. We offer free, easy returns within ${days} days.`,
     layout: 'legal',
     updated: 'July 1, 2026',
     sections: [
       {
         heading: 'Our policy',
-        paragraphs: ['Return any unworn item with tags attached within 30 days of delivery for a full refund or exchange. Returns are free — we’ll send you a prepaid label.'],
+        paragraphs: [`Return any unworn item with tags attached within ${days} days of delivery for a full refund or exchange. Returns are free — we’ll send you a prepaid label.`],
       },
       {
         heading: 'How to start a return',

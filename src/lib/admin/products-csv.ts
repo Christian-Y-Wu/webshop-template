@@ -181,7 +181,9 @@ export function importProducts(csv: string, existing: Product[], today: string):
     if (values.has('colors')) {
       change.colors = list(values.get('colors')!).map((c) => {
         const [name, hex] = c.split(':').map((v) => v.trim());
-        return { name, hex: /^#[0-9a-f]{6}$/i.test(hex ?? '') ? hex : '#cccccc' };
+        // The sheet has no column for a colour's photo: keep the one it had.
+        const image = products.find((p) => p.slug === slug)?.colors?.find((k) => k.name === name)?.image;
+        return { name, hex: /^#[0-9a-f]{6}$/i.test(hex ?? '') ? hex : '#cccccc', ...(image ? { image } : {}) };
       });
     }
     if (values.get('collections')) change.collections = list(values.get('collections')!);

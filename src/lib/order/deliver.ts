@@ -100,15 +100,14 @@ export function confirmation(summary: OrderSummary): { subject: string; html: st
     ...(summary.tax > 0 && summary.taxIncluded ? [[t.taxIncluded, m(summary.tax)] as [string, string]] : []),
   ];
 
-  // Nobody has paid for an unpaid order, so anyone could have typed what it
-  // says: no web addresses from the form in a mail with the store's name on it.
-  const typed = (line: string) => (summary.status === 'paid' ? line : withoutLinks(line));
+  // Typed by the buyer, sent to an address the buyer typed. A free order costs
+  // nothing to place, so "paid" is no reason to trust it.
   const where =
     summary.method === 'pickup'
       ? { label: t.pickup, lines: checkout.pickupInstructions.split('\n') }
       : summary.method === 'digital'
         ? { label: t.digital, lines: [] }
-        : { label: t.deliverTo, lines: (summary.address ?? []).map(typed).filter(Boolean) };
+        : { label: t.deliverTo, lines: (summary.address ?? []).map(withoutLinks).filter(Boolean) };
 
   const howToPay = summary.status === 'due' ? checkout.instructions.trim() : '';
   const withdraw =

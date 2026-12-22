@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Mail, RotateCcw } from 'lucide-react';
+import { OrderList } from '@/components/account/order-list';
 import { AccountShell } from '@/components/account/account-shell';
 import { MediaImage } from '@/components/ui/media-image';
 import { siteConfig } from '@/config/site';
@@ -12,8 +13,9 @@ import { buildMetadata } from '@/lib/seo';
 export const metadata: Metadata = buildMetadata({ title: 'Orders', path: '/account/orders', noIndex: true });
 
 /* ==========================================================================
-   ORDERS — the template keeps none (they live at your payment provider and in
-   your inbox), so a real store gets directions instead of a list. In demo mode
+   ORDERS — the store keeps none (they live at your payment provider and in
+   your inbox), so the list is of orders placed from this browser, and
+   directions when there are none. In demo mode
    the page shows what it looks like with orders in it, and says they're samples.
    ========================================================================== */
 
@@ -41,6 +43,7 @@ export default function OrdersPage() {
   if (siteConfig.checkout.provider !== 'demo') {
     return (
       <AccountShell title="Orders" description="Everything about an order is in its confirmation email.">
+        <OrderList>
         <div className="rounded-card border border-line bg-surface p-6">
           <p className="flex items-start gap-3 text-ink-soft">
             <Mail size={20} className="mt-0.5 shrink-0 text-accent" aria-hidden />
@@ -54,6 +57,7 @@ export default function OrdersPage() {
             )}
           </div>
         </div>
+        </OrderList>
       </AccountShell>
     );
   }

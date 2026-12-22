@@ -12,6 +12,8 @@ export interface Order {
   currency: string;
   method: DeliveryMethod;
   customer: CustomerDetails;
+  /** Paid with a wallet: the provider collects who and where, not our form. */
+  express?: boolean;
   /** The language the buyer shopped in, for the confirmation email. */
   locale: string;
   /** Scheme + host of the store, for building return URLs. */

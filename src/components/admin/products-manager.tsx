@@ -10,6 +10,7 @@ import { useUI } from '@/components/providers/ui-provider';
 import {
   Chips,
   Field,
+  ListInput,
   NumberInput,
   Problems,
   Section,
@@ -42,13 +43,6 @@ function newProduct(): Product {
     createdAt: new Date().toISOString().slice(0, 10),
   };
 }
-
-const csv = (list: string[] | undefined) => (list ?? []).join(', ');
-const fromCsv = (value: string) =>
-  value
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
 
 function keepSizes(p: Product): Record<string, number> | undefined {
   const entries = Object.entries(p.sizePrices ?? {}).filter(([size, price]) => p.sizes?.includes(size) && price !== p.price);
@@ -236,10 +230,10 @@ export function ProductsManager({
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Sizes" hint="Comma-separated, e.g. XS, S, M, L. Leave empty for none.">
-                      <TextInput value={csv(draft.sizes)} onChange={(e) => setD('sizes', fromCsv(e.target.value))} />
+                      <ListInput value={draft.sizes} onChange={(v) => setD('sizes', v)} />
                     </Field>
                     <Field label="Tags" hint="Comma-separated — improves search.">
-                      <TextInput value={csv(draft.tags)} onChange={(e) => setD('tags', fromCsv(e.target.value))} />
+                      <ListInput value={draft.tags} onChange={(v) => setD('tags', v)} />
                     </Field>
                   </div>
 
@@ -281,7 +275,7 @@ export function ProductsManager({
                   )}
 
                   {/* Colours */}
-                  <Field label="Colours" hint="Optional swatches. Name + colour.">
+                  <Field label="Colours" hint="Optional swatches. With a photo, the gallery and the cart show that colour.">
                     <div className="space-y-2">
                       {(draft.colors ?? []).map((c, ci) => (
                         <div key={ci} className="flex items-center gap-2">
@@ -302,6 +296,16 @@ export function ProductsManager({
                             onChange={(e) => {
                               const colors = [...(draft.colors ?? [])];
                               colors[ci] = { ...colors[ci], name: e.target.value };
+                              setD('colors', colors);
+                            }}
+                          />
+                          <TextInput
+                            value={c.image ?? ''}
+                            aria-label={`Photo of colour ${ci + 1}`}
+                            placeholder="Photo (optional)"
+                            onChange={(e) => {
+                              const colors = [...(draft.colors ?? [])];
+                              colors[ci] = { ...colors[ci], image: e.target.value.trim() || undefined };
                               setD('colors', colors);
                             }}
                           />

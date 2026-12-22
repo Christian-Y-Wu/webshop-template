@@ -161,6 +161,18 @@ export function CheckoutOptions({
           label="“Buy it now” button"
           description="On product pages: skips the cart and goes straight to checkout"
         />
+        {value.provider === 'stripe' && (
+          <Toggle
+            checked={value.walletButtons}
+            onChange={(v) => set('walletButtons', v)}
+            label="Wallet buttons"
+            description={
+              value.shippingZones.length > 1
+                ? 'Not shown with more than one shipping zone: the price must be known before the address is'
+                : 'Apple Pay, Google Pay and Link at the top of checkout. Stripe asks for the address'
+            }
+          />
+        )}
         <Toggle
           checked={value.paused}
           onChange={(v) => set('paused', v)}

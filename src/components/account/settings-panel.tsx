@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useStore } from '@/components/providers/store-provider';
 import { useUI } from '@/components/providers/ui-provider';
+import { forgetOrders } from '@/lib/order-history';
 import { forgetDetails } from '@/lib/saved-details';
 
 export function SettingsPanel() {
@@ -39,7 +40,8 @@ export function SettingsPanel() {
       <section className="rounded-card border border-sale/30 bg-surface p-6">
         <h2 className="font-serif text-xl text-sale">Delete account</h2>
         <p className="mt-2 text-sm text-ink-soft">
-          Removes the account and your saved address from this browser. Orders already placed are kept by the store.
+          Removes the account, your saved address and your order history from this browser. The store keeps its own record of
+          orders already placed.
         </p>
         {confirming ? (
           <div className="mt-4 flex flex-wrap gap-3">
@@ -47,6 +49,7 @@ export function SettingsPanel() {
               type="button"
               onClick={() => {
                 forgetDetails();
+                forgetOrders();
                 remove();
                 router.push('/');
               }}

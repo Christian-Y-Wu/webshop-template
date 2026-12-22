@@ -71,17 +71,27 @@ export function isBot(body: Record<string, unknown> | null): boolean {
 }
 
 /**
- * Take the web addresses out of text that will be echoed back to an address a
- * visitor typed. Without this, a form that sends a confirmation is a free way
- * to send strangers a link from the store's own domain.
+ * Make text a visitor typed safe to echo to an address they also typed.
+ * Without this, a form that sends a confirmation is a free way to send
+ * strangers a link from the store's own domain.
+ *
+ * Looking for web addresses is a losing game ("evil.ex<ample", ".cOm", a dot
+ * from another alphabet). So the hidden characters go first, and then every
+ * dot that has something right after it gets a space: no mail program turns
+ * "evil. example" into a link, and "J. Smith" is still J. Smith.
  */
 export function withoutLinks(value: string): string {
   return value
-    .replace(/\b(?:https?|ftp):\/\/\S*/gi, '')
-    .replace(/\bwww\.\S*/gi, '')
-    // "shop.example" and "SHOP.EXAMPLE", but not "J.Smith".
-    .replace(/[\w-]+(?:\.[\w-]+)*\.(?:[a-z]{2,24}|[A-Z]{2,24})\b(?:\/\S*)?/g, '')
-    .replace(/[<>@]/g, '')
+    .normalize('NFKC')
+    .replace(/[\p{Cf}<>@]/gu, '')
+    .replace(/[\u3002\uFF61]/g, '.')
+    .replace(/[a-z][a-z0-9+.-]*:\/\/\S*/gi, ' ')
+    .replace(/\bwww\.\S*/gi, ' ')
+    .replace(/\/{2,}/g, ' ')
+    // "3.5" is a number; ".com", "a.b" and "x.1" are not.
+    .replace(/(?<!\d)\.(?=[^\s.])|\.(?=[^\s.\d])/g, '. ')
+    // ...and neither is "10.0.0.1".
+    .replace(/(\d\.\d+)\.(?=\d)/g, '$1. ')
     .replace(/\s+/g, ' ')
     .trim();
 }

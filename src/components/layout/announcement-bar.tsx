@@ -5,19 +5,29 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { siteConfig } from '@/config/site';
+import { useStore } from '@/components/providers/store-provider';
 import { Countdown } from '@/components/ui/countdown';
+import { fillAnnouncements } from '@/lib/announcement';
+import { quoteShipping } from '@/lib/shipping';
+import { formatMoney } from '@/lib/utils';
+
+const freeOver = quoteShipping(0).freeOver;
 
 export function AnnouncementBar() {
-  const items = siteConfig.announcements;
+  const { currency } = useStore();
+  const items = fillAnnouncements(siteConfig.announcements, freeOver ? formatMoney(freeOver, currency) : null);
   const [index, setIndex] = useState(0);
+  // Stands still while somebody is reading it, or has tabbed to its link.
+  const [held, setHeld] = useState(false);
 
   useEffect(() => {
-    if (items.length <= 1) return;
+    if (items.length <= 1 || held) return;
     const id = setInterval(() => setIndex((i) => (i + 1) % items.length), 5000);
     return () => clearInterval(id);
-  }, [items.length]);
+  }, [items.length, held]);
 
   const current = items[index];
+  if (!current) return null;
 
   return (
     <div className="relative z-40 bg-ink text-canvas">
@@ -28,7 +38,13 @@ export function AnnouncementBar() {
         </div>
 
         {/* Center: rotating message */}
-        <div className="flex flex-1 items-center justify-center gap-2 overflow-hidden">
+        <div
+          className="flex min-w-0 flex-1 items-center justify-center gap-2"
+          onMouseEnter={() => setHeld(true)}
+          onMouseLeave={() => setHeld(false)}
+          onFocus={() => setHeld(true)}
+          onBlur={() => setHeld(false)}
+        >
           {items.length > 1 && (
             <button
               onClick={() => setIndex((i) => (i - 1 + items.length) % items.length)}
@@ -38,7 +54,7 @@ export function AnnouncementBar() {
               <ChevronLeft size={15} />
             </button>
           )}
-          <div className="relative h-4 min-w-0 flex-1 text-center sm:flex-none">
+          <div className="min-w-0 overflow-hidden">
             <AnimatePresence mode="wait">
               <motion.div
                 key={index}
@@ -46,7 +62,7 @@ export function AnnouncementBar() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute inset-0 flex items-center justify-center"
+                className="flex h-5 items-center justify-center"
               >
                 {current.href ? (
                   <Link href={current.href} className="truncate font-medium tracking-wide hover:underline">

@@ -32,7 +32,10 @@ export interface CustomerDetails {
 }
 
 export type CustomerField =
-  | 'email' | 'name' | 'line1' | 'city' | 'postalCode' | 'country';
+  | 'email' | 'name' | 'line1' | 'city' | 'postalCode' | 'region' | 'country';
+
+/** Where a parcel (and PayPal) needs a state or province. */
+export const REGION_REQUIRED = new Set(['US', 'CA', 'AU']);
 
 /** Countries that don't use postcodes, or not everywhere. */
 const NO_POSTCODE = new Set(['AE', 'AG', 'AO', 'AW', 'BS', 'BZ', 'BO', 'BW', 'BF', 'BI', 'CM', 'CF', 'KM', 'CG', 'CD', 'CI', 'CW', 'DJ', 'DM', 'GQ', 'ER', 'FJ', 'GA', 'GM', 'GH', 'GD', 'GY', 'HK', 'IE', 'JM', 'KI', 'MO', 'MW', 'ML', 'MR', 'NR', 'QA', 'RW', 'KN', 'LC', 'ST', 'SC', 'SL', 'SB', 'SR', 'SY', 'TL', 'TG', 'TO', 'TT', 'TV', 'UG', 'VU', 'YE', 'ZW']);
@@ -59,11 +62,13 @@ export function parseCustomer(
   const city = cleanText(raw.city, 100);
   const postalCode = cleanText(raw.postalCode, 20);
   const country = cleanText(raw.country, 2).toUpperCase();
+  const region = cleanText(raw.region, 100) || undefined;
 
   if (!line1) missing.push('line1');
   if (!city) missing.push('city');
   if (!isCountryCode(country) || !shippableCountries().includes(country)) missing.push('country');
   if (!postalCode && !NO_POSTCODE.has(country)) missing.push('postalCode');
+  if (!region && REGION_REQUIRED.has(country)) missing.push('region');
 
   return {
     customer: {
@@ -77,7 +82,7 @@ export function parseCustomer(
         line2: cleanText(raw.line2, 160) || undefined,
         city,
         postalCode,
-        region: cleanText(raw.region, 100) || undefined,
+        region,
         country,
         phone,
       },

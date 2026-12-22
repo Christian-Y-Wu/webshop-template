@@ -563,7 +563,7 @@ export function SettingsForm({
       <Section
         id="announcements"
         title="Announcements & countdown"
-        description="Rotating messages in the bar above the header, and the promotional countdown used on the homepage."
+        description="Rotating messages in the bar above the header, and the promotional countdown used on the homepage. Write {freeShipping} to show your own free-shipping limit."
         badge={
           s.features.announcementBar ? undefined : <StatusChip tone="warn">Bar switched off</StatusChip>
         }
@@ -573,7 +573,7 @@ export function SettingsForm({
             <div key={i} className="flex gap-2">
               <TextInput
                 value={a.text}
-                placeholder="e.g. Free shipping over $75 — worldwide"
+                placeholder="e.g. Free shipping over {freeShipping}"
                 onChange={(e) => {
                   const next = [...s.announcements];
                   next[i] = { ...next[i], text: e.target.value };

@@ -51,6 +51,8 @@ export const shop = {
   /* ---- Checkout ------------------------------------------------------------ */
   'checkout.title': ['Checkout', 'Betaling', 'Kasse', 'Paiement', 'Finalizar compra'],
   'checkout.back': ['Back to cart', 'Tilbage til kurven', 'Zurück zum Warenkorb', 'Retour au panier', 'Volver al carrito'],
+  'checkout.express': ['Express checkout', 'Hurtig betaling', 'Express-Kauf', 'Paiement express', 'Pago exprés'],
+  'checkout.orForm': ['or fill in the form', 'eller udfyld formularen', 'oder Formular ausfüllen', 'ou remplir le formulaire', 'o rellena el formulario'],
   'checkout.contact': ['Contact', 'Kontakt', 'Kontakt', 'Contact', 'Contacto'],
   'checkout.email': ['Email address', 'E-mailadresse', 'E-Mail-Adresse', 'Adresse e-mail', 'Correo electrónico'],
   'checkout.phone': ['Phone (optional)', 'Telefon (valgfrit)', 'Telefon (optional)', 'Téléphone (facultatif)', 'Teléfono (opcional)'],
@@ -64,6 +66,7 @@ export const shop = {
   'checkout.line2': ['Apartment, floor, etc. (optional)', 'Etage, dør m.m. (valgfrit)', 'Adresszusatz (optional)', 'Appartement, étage, etc. (facultatif)', 'Piso, puerta, etc. (opcional)'],
   'checkout.postalCode': ['Postal code', 'Postnummer', 'Postleitzahl', 'Code postal', 'Código postal'],
   'checkout.city': ['City', 'By', 'Ort', 'Ville', 'Ciudad'],
+  'checkout.regionRequired': ['State / province', 'Stat / provins', 'Bundesstaat / Provinz', 'État / province', 'Estado / provincia'],
   'checkout.region': ['State / region (optional)', 'Region / stat (valgfrit)', 'Bundesland / Region (optional)', 'Région / État (facultatif)', 'Provincia / región (opcional)'],
   'checkout.country': ['Country', 'Land', 'Land', 'Pays', 'País'],
   'checkout.chooseCountry': ['Choose a country', 'Vælg et land', 'Land auswählen', 'Choisissez un pays', 'Elige un país'],

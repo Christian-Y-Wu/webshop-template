@@ -1,35 +1,49 @@
+import { siteConfig } from '@/config/site';
+import { quoteShipping, shippableCountries } from '@/lib/shipping';
 import type { FaqItem } from '@/lib/types';
+import { baseCurrency, formatMoney } from '@/lib/utils';
+
+/* Amounts, countries and days come from your settings, so an answer here (and
+   the shop assistant, which reads them) can't promise something else. */
+const { freeOver, price: rate } = quoteShipping(0.01);
+const money = (amount: number) => formatMoney(amount, baseCurrency);
+const days = siteConfig.trust.guaranteeDays;
+const zones = siteConfig.checkout.shippingZones;
 
 export const faqs: FaqItem[] = [
   {
     category: 'Shipping',
     question: 'How long does shipping take?',
     answer:
-      'Orders are dispatched within 1–2 business days. Standard delivery takes 3–5 business days domestically and 5–10 business days internationally. Express options are available at checkout.',
+      'Orders are dispatched within 1–2 business days. Standard delivery takes 3–5 business days domestically and 5–10 business days internationally.',
   },
   {
     category: 'Shipping',
     question: 'Do you ship internationally?',
     answer:
-      'Yes — we ship to over 60 countries worldwide with tracked delivery. Duties and taxes are calculated transparently at checkout so there are no surprises on arrival.',
+      zones.length > 0
+        ? `We ship to ${shippableCountries().length} countries. The checkout lists them, with the price for each. Outside our own customs area, duties may be charged on arrival.`
+        : 'Yes, with tracked delivery. Outside our own customs area, duties may be charged on arrival.',
   },
   {
     category: 'Shipping',
     question: 'Is shipping really free?',
     answer:
-      'Standard shipping is complimentary on all orders over $75. Below that threshold, a flat rate is shown at checkout before you pay.',
+      freeOver
+        ? `Yes, on orders over ${money(freeOver)}. Below that, delivery${zones.length > 1 ? ' starts at' : ' costs'} ${money(rate)}, and the checkout shows it before you pay.`
+        : `Delivery${zones.length > 1 ? ' starts at' : ' costs'} ${money(rate)}. The checkout shows it before you pay.`,
   },
   {
     category: 'Returns',
     question: 'What is your return policy?',
     answer:
-      'We offer free, easy returns within 30 days of delivery. Items should be unworn with tags attached. Start a return from your account and we’ll email you a prepaid label.',
+      `We offer free, easy returns within ${days} days of delivery. Items should be unworn with tags attached. Write to us with your order number and we’ll email you a prepaid label.`,
   },
   {
     category: 'Returns',
     question: 'How do exchanges work?',
     answer:
-      'Exchanges are free within 30 days. Select “Exchange” when starting your return and we’ll reserve your new size or colour right away so it doesn’t sell out.',
+      `Exchanges are free within ${days} days. Tell us what you’d like instead and we’ll reserve your new size or colour right away so it doesn’t sell out.`,
   },
   {
     category: 'Product',
@@ -53,7 +67,7 @@ export const faqs: FaqItem[] = [
     category: 'Orders',
     question: 'How can I track my order?',
     answer:
-      'You’ll receive a tracking link by email as soon as your order ships. You can also view live status any time from the Orders section of your account.',
+      'You’ll receive a tracking link by email as soon as your order ships. Can’t find it? Write to us with your order number.',
   },
   {
     category: 'Payment',

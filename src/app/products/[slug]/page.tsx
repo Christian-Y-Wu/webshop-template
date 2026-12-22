@@ -7,6 +7,7 @@ import { buildMetadata, productJsonLd, breadcrumbJsonLd } from '@/lib/seo';
 import { JsonLd } from '@/components/seo/json-ld';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { ProductGallery } from '@/components/product/product-gallery';
+import { ProductSelectionProvider } from '@/components/product/product-selection';
 import { ProductBuyBox } from '@/components/product/product-buy-box';
 import { ProductInformation } from '@/components/product/product-information';
 import { ProductReviews } from '@/components/product/product-reviews';
@@ -57,10 +58,12 @@ export default async function ProductPage({ params }: PageProps) {
         <Breadcrumbs items={crumbs} className="mb-6" />
 
         {/* Gallery + buy box */}
-        <div className="grid gap-8 lg:grid-cols-2 lg:gap-14">
-          <ProductGallery product={product} />
-          <ProductBuyBox product={product} />
-        </div>
+        <ProductSelectionProvider key={product.id} product={product}>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-2 lg:gap-14">
+            <ProductGallery product={product} />
+            <ProductBuyBox product={product} />
+          </div>
+        </ProductSelectionProvider>
 
         {/* Info + bundle */}
         <div className="mt-16 grid gap-14 lg:mt-24 lg:grid-cols-2 lg:gap-14 [&>*]:min-w-0">

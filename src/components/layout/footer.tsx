@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { ArrowRight, Instagram, Facebook, Youtube, Check, Loader2, ShieldCheck, Truck, RotateCcw, Headphones } from 'lucide-react';
 import { footerNav } from '@/config/navigation';
 import { siteConfig } from '@/config/site';
+import { welcomeDiscount } from '@/lib/discounts';
 import { CookieSettingsLink } from '@/components/marketing/cookie-consent';
 import { Logo } from '@/components/ui/logo';
 import { HoneypotField } from '@/components/ui/honeypot';
@@ -34,7 +35,7 @@ export function Footer() {
   const sending = status === 'sending';
 
   // Only promise a discount the store actually has configured.
-  const welcome = siteConfig.discountCodes.find((d) => d.kind === 'percent' && d.value);
+  const welcome = welcomeDiscount();
   // Only promises the settings back up: change the threshold, change the line.
   const freeOver = quoteShipping(0).freeOver;
   const valueProps = [

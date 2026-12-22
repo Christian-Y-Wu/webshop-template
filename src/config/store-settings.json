@@ -32,7 +32,7 @@
   },
   "announcements": [
     {
-      "text": "Complimentary shipping on orders over $75 — worldwide",
+      "text": "Complimentary shipping on orders over {freeShipping} — worldwide",
       "href": "/pages/shipping"
     },
     {

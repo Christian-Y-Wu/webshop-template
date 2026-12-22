@@ -58,6 +58,8 @@ describe('parseCustomer', () => {
     expect(parseCustomer({ email: 'a@b.dk', name: 'Ana' }, 'pickup').missing).toEqual([]);
     expect(parseCustomer({ ...buyer, country: 'IE', postalCode: '' }, 'ship').missing).toEqual([]);
     expect(parseCustomer({ ...buyer, country: 'XX' }, 'ship').missing).toEqual(['country']);
+    expect(parseCustomer({ ...buyer, country: 'US' }, 'ship').missing).toEqual(['region']);
+    expect(parseCustomer({ ...buyer, country: 'US', region: 'NY' }, 'ship').missing).toEqual([]);
   });
 
   it('can’t smuggle headers into an email', () => {

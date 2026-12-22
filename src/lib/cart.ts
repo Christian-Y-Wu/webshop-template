@@ -1,4 +1,4 @@
-import { priceFor, productMapById } from '@/lib/data/products';
+import { imageFor, priceFor, productMapById } from '@/lib/data/products';
 import type { CartLine } from '@/lib/types';
 
 /* ==========================================================================
@@ -54,7 +54,7 @@ export function reconcile(stored: unknown): { lines: CartLine[]; changed: boolea
       ...line,
       title: product.title,
       slug: product.slug,
-      image: product.images[0],
+      image: imageFor(product, line.color),
       compareAtPrice: product.compareAtPrice,
       digital: product.digital,
       price,

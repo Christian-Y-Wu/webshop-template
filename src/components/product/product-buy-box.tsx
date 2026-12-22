@@ -11,6 +11,7 @@ import { Price, ProductPrice } from '@/components/ui/price';
 import { StarRating } from '@/components/ui/star-rating';
 import { PaymentIcons } from '@/components/ui/payment-icons';
 import { ShareButton } from '@/components/ui/share-button';
+import { useProductSelection } from '@/components/product/product-selection';
 import { ColorPicker, SizePicker } from '@/components/product/product-options';
 import { RestockForm } from '@/components/product/restock-form';
 import { SizeGuide } from '@/components/product/size-guide';
@@ -44,9 +45,7 @@ export function ProductBuyBox({ product }: { product: Product }) {
   const addToCart = useAddToCart();
   const router = useRouter();
 
-  const [color, setColor] = useState(product.colors?.[0]?.name);
-  // One size is no choice.
-  const [size, setSize] = useState<string | undefined>(product.sizes?.length === 1 ? product.sizes[0] : undefined);
+  const { color, size, setColor, setSize } = useProductSelection();
   const [qty, setQty] = useState(1);
   const [sizeError, setSizeError] = useState(false);
   const [sizeGuideOpen, setSizeGuideOpen] = useState(false);
@@ -230,7 +229,13 @@ export function ProductBuyBox({ product }: { product: Product }) {
             </button>
           )}
           <ShareButton
-            path={`/products/${product.slug}`}
+            path={() => {
+              // The one they are looking at, not the first in the list.
+              const chosen = new URLSearchParams();
+              if (color && color !== product.colors?.[0]?.name) chosen.set('color', color);
+              if (size) chosen.set('size', size);
+              return `/products/${product.slug}${chosen.size ? `?${chosen}` : ''}`;
+            }}
             title={product.title}
             // On its own it has room to say what it is.
             iconOnly={features.wishlist || features.compare}

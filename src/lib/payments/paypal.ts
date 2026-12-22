@@ -152,7 +152,20 @@ interface PaypalOrder {
       name?: { full_name?: string };
       address?: Record<string, string | undefined>;
     };
+    payments?: { captures?: { status?: string }[] };
   }[];
+}
+
+/**
+ * Whether the money arrived. The order says COMPLETED even while its capture
+ * is under review, or was declined.
+ */
+export function captureState(order: PaypalOrder | null): 'paid' | 'pending' | 'failed' {
+  if (order?.status !== 'COMPLETED') return 'failed';
+  const captures = order.purchase_units?.flatMap((u) => u.payments?.captures ?? []) ?? [];
+  if (captures.length === 0) return 'pending';
+  if (captures.some((c) => c.status === 'DECLINED' || c.status === 'FAILED')) return 'failed';
+  return captures.some((c) => c.status === 'PENDING') ? 'pending' : 'paid';
 }
 
 async function getOrder(id: string, token: string): Promise<PaypalOrder | null> {
@@ -233,18 +246,16 @@ export async function capturePaypal(orderId: string): Promise<'paid' | 'pending'
       cache: 'no-store',
       signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     });
-    const data = (await res.json().catch(() => null)) as
-      | { status?: string; details?: { issue?: string }[]; purchase_units?: { payments?: { captures?: { status?: string }[] } }[] }
-      | null;
+    const data = (await res.json().catch(() => null)) as (PaypalOrder & { details?: { issue?: string }[] }) | null;
 
-    if (res.status === 422 && data?.details?.some((d) => d.issue === 'ORDER_ALREADY_CAPTURED')) return 'paid';
+    if (res.status === 422 && data?.details?.some((d) => d.issue === 'ORDER_ALREADY_CAPTURED')) {
+      return captureState(await getOrder(orderId, token));
+    }
     if (!res.ok || data?.status !== 'COMPLETED') {
       console.error(`[paypal] capture failed for ${orderId}: ${res.status}`);
       return 'failed';
     }
-    // The order can be complete while the money is still on its way (eChecks).
-    const capture = data.purchase_units?.[0]?.payments?.captures?.[0]?.status;
-    const state = capture === 'PENDING' ? 'pending' : capture === 'DECLINED' || capture === 'FAILED' ? 'failed' : 'paid';
+    const state = captureState(data);
     if (state === 'failed') return 'failed';
 
     const full = await getOrder(orderId, token);
@@ -263,7 +274,7 @@ export async function checkPaypal(orderId: string): Promise<PaymentCheck> {
   if (!order) return { state: 'unknown' };
   const summary = toSummary(order);
   return {
-    state: order.status === 'COMPLETED' ? 'paid' : order.status === 'VOIDED' ? 'failed' : 'open',
+    state: order.status === 'COMPLETED' ? captureState(order) : order.status === 'VOIDED' ? 'failed' : 'open',
     id: order.id,
     reference: summary?.reference,
     total: summary?.total,

@@ -17,7 +17,7 @@ What doesn't exist can't be hacked — that is the template's main defence.
 | Property | How |
 | --- | --- |
 | **Off by default** | The studio only exists when `ADMIN_PASSWORD` is set. A fresh deploy exposes nothing. In production a password under 12 characters keeps it off too. |
-| **Login protection** | Rate-limited per IP (5 attempts / 15 min) and for everybody together, so spreading guesses over many addresses doesn't help. Constant-time password comparison — no brute-forcing, no timing side channel. |
+| **Login protection** | Rate-limited per IP (5 attempts / 15 min; an IPv6 connection counts as one). While many addresses are guessing at once each gets 2, never 0, so nobody can lock you out by failing on purpose. Constant-time password comparison — no brute-forcing, no timing side channel. |
 | **Sessions** | Signed HMAC-SHA256 tokens in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` in production), 8-hour expiry. Signing out also ends a copied cookie, on that server instance. Changing the password invalidates all sessions; so does changing the optional `ADMIN_SESSION_SECRET`, which you should set if the password could be guessed from a leaked token. |
 | **Route protection** | `src/proxy.ts` verifies the signature on every `/admin` request; every API route verifies it again itself. |
 | **Injected scripts** | Every studio page has its own nonce in the Content-Security-Policy: a `<script>` that got into the page doesn't run. |
@@ -59,13 +59,17 @@ platform's customer accounts). The rest of the account UI only consumes
 - **Webhooks.** Stripe's are checked against `STRIPE_WEBHOOK_SECRET` over the
   raw body. Mollie sends only an id, and the store asks Mollie about it with its
   own key. Each payment is marked once its order is sent, so repeats are
-  harmless.
+  harmless, and one payment can be reported at most ten times an hour.
 - The thank-you page asks the provider whether the money came. Opening its
   address by hand never says an order was paid.
 - The payment-link URL must be `https://`, so a settings file can't turn the Pay
   button into a `javascript:` redirect.
 - PayPal orders are **captured** in `/api/checkout/return`, for the amount the
-  server set when it created them.
+  server set when it created them, and count as paid only when the capture itself
+  went through — not when it is under review or was declined.
+- **Wallet buttons** (Apple Pay, Google Pay, Link) leave the address to Stripe's
+  own page. An address sent along with the request is thrown away, so an order
+  can't be paid with one address and shipped to another.
 - The order is kept by the provider and in your inbox; the store itself keeps no
   customer data.
 
@@ -98,9 +102,9 @@ Anything a stranger can POST to is treated as hostile input:
 | **Fail closed, honestly** | If a delivery channel is configured but every attempt fails, the API returns an error and the form says so instead of claiming the message was sent. |
 | **No secrets to the client** | Provider keys live only in server env; the browser never sees where mail goes. |
 
-Mail to an address somebody typed (a withdrawal receipt) has its own hourly
-limit per address and carries no links from the form, so the store can't be used to send
-spam to strangers.
+Mail to an address somebody typed (an order confirmation, a withdrawal receipt)
+has its own hourly limit per address, and no text from the form can become a link
+in it, so the store can't be used to send spam or phishing to strangers.
 
 **The visitor's address** is read from the end of `x-forwarded-for` that the
 visitor can't write. Behind Cloudflare set `TRUSTED_PROXY=cloudflare`; behind

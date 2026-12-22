@@ -4,7 +4,8 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { siteConfig, type CurrencyConfig } from '@/config/site';
 import { analytics } from '@/lib/analytics';
 import { lineId, MAX_PER_LINE, reconcile, roomFor } from '@/lib/cart';
-import { priceFor, productMapById } from '@/lib/data/products';
+import { imageFor, priceFor, productMapById } from '@/lib/data/products';
+import { findDiscount } from '@/lib/discounts';
 import { translate, type TranslationKey, type TranslationValues } from '@/lib/i18n/dictionaries';
 import { computeTotals, type OrderTotals, type TotalsInput } from '@/lib/order-totals';
 import type { CartLine, Product } from '@/lib/types';
@@ -123,6 +124,12 @@ function readCode(): string {
   return typeof code === 'string' ? code.slice(0, 60) : '';
 }
 
+/** A link such as /?discount=WELCOME10 applies the code by itself. */
+function linkedCode(): string | undefined {
+  const code = new URLSearchParams(window.location.search).get('discount');
+  return code ? findDiscount(code)?.code : undefined;
+}
+
 function usePersisted(ready: boolean, key: string, value: unknown) {
   useEffect(() => {
     if (ready) write(key, value);
@@ -153,7 +160,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setCompare(readIds(KEYS.compare).slice(0, MAX_COMPARE));
     setRecentlyViewed(readIds(KEYS.recent));
     setSavedForLater(reconcile(read(KEYS.saved)).lines);
-    setDiscountCode(readCode());
+    setDiscountCode(linkedCode() ?? readCode());
     setCurrencyCode(readCurrency());
     setLocale(readLocale());
     setHydrated(true);
@@ -226,7 +233,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         slug: product.slug,
         price,
         compareAtPrice: product.compareAtPrice,
-        image: product.images[0],
+        image: imageFor(product, color),
         color,
         size,
         quantity,

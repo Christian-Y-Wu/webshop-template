@@ -1,9 +1,12 @@
 import Stripe from 'stripe';
+import { countryName } from '@/lib/countries';
+import { addressLines } from '@/lib/order/address';
 import { deliverOrder } from '@/lib/order/deliver';
 import { lineTitle } from '@/lib/order/price-cart';
 import { fromMetadata, packSummary, summarize, toMetadata, unpackSummary } from '@/lib/order/summary';
 import type { Order } from '@/lib/order/types';
 import { fromStripeAmount, toStripeAmount } from '@/lib/stripe-currency';
+import { stripeCountries } from './stripe-countries';
 import { env, PROVIDER_TIMEOUT_MS, type CheckoutOutcome, type PaymentCheck } from './types';
 
 /* ---- Stripe ---------------------------------------------------------------
@@ -57,7 +60,13 @@ export async function stripeCheckout(order: Order): Promise<CheckoutOutcome> {
         mode: 'payment',
         line_items: lineItems,
         discounts,
-        customer_email: customer.email,
+        customer_email: customer.email || undefined,
+        ...(order.express && order.method === 'ship'
+          ? {
+              shipping_address_collection: { allowed_countries: stripeCountries() },
+              phone_number_collection: { enabled: true },
+            }
+          : {}),
         client_reference_id: order.reference,
         metadata: { reference: order.reference, ...(packed ?? {}) },
         payment_intent_data: {
@@ -136,6 +145,26 @@ export async function fulfilStripe(stripe: Stripe, sessionId: string): Promise<'
   if (session.amount_total != null) summary.total = fromStripeAmount(session.amount_total, currency);
   summary.currency = currency;
   summary.email = session.customer_details?.email ?? summary.email;
+
+  // A wallet order was packed without a name or address: Stripe asked for them.
+  const collected = session.collected_information?.shipping_details;
+  if (collected) {
+    const a = collected.address;
+    summary.address = addressLines(
+      {
+        name: collected.name,
+        line1: a.line1 ?? '',
+        line2: a.line2 ?? undefined,
+        city: a.city ?? '',
+        postalCode: a.postal_code ?? '',
+        region: a.state ?? undefined,
+        country: a.country ?? '',
+      },
+      countryName(a.country ?? '', 'en'),
+    );
+  }
+  summary.name ??= collected?.name ?? session.customer_details?.name ?? undefined;
+  summary.phone ??= session.customer_details?.phone ?? undefined;
 
   const { delivered, demo } = await deliverOrder(summary);
   if (!delivered && !demo) return 'failed';

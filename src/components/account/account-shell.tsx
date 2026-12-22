@@ -54,7 +54,7 @@ export function AccountShell({
         items={[
           { name: 'Home', href: '/' },
           { name: 'Account', href: '/account' },
-          { name: title, href: pathname },
+          ...(pathname === '/account' ? [] : [{ name: title, href: pathname }]),
         ]}
         className="mb-6"
       />

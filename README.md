@@ -66,7 +66,10 @@ outgrow the template; you just add products and change one line.
 - **Shareable carts and wishlists** — `/cart?items=…` opens a ready-filled cart, for a newsletter button or an answer to a customer. Nothing is added before they say yes.
 - **Shipping by country** — zones with their own rates, free-shipping limits and delivery times, plus pickup and digital products. Checkout only offers the countries you ship to.
 - **Tax the way you sell** — added on top, or already inside your prices with "of which VAT" on the total, as consumer law in the EU and UK requires.
-- **Discount rules** — percent, fixed amount or free shipping, with dates, a minimum spend or one collection.
+- **Discount rules** — percent, fixed amount or free shipping, with dates, a minimum spend or one collection. `https://your-store.com/?discount=WELCOME10` applies a code by itself, for a newsletter or an ad.
+- **Colour photos** — give a colour its own photo, and choosing it changes the gallery and the picture in the cart. `/products/…?color=Fog&size=M` opens with that one selected.
+- **Order history** — `/account/orders` lists what was bought from this browser, with one press to order it again. Nothing is kept on a server.
+- **Texts that follow the settings** — `{freeShipping}` in an announcement becomes your own limit in the shopper's currency, and the shipping, returns and FAQ pages take their amounts and days from the same place as the checkout.
 - **EU withdrawal form** — `/pages/withdraw`, required of shops selling online to EU consumers since 19 June 2026. Sends you the request and the customer a dated receipt.
 - **Back-in-stock requests, reviews you moderate, product comparison** — each switched on or off under Features.
 - **Spreadsheet import and export** — edit the catalogue in Excel or Google Sheets and bring it back; wrong rows are named, not guessed at.
@@ -343,6 +346,12 @@ and `checkout.session.async_payment_succeeded`, and put its signing
 secret in `STRIPE_WEBHOOK_SECRET`. The order then reaches your inbox even when
 the buyer closes the tab. Mollie needs no setup, and PayPal is captured when
 the buyer returns.
+
+**Wallet buttons.** With Stripe, Apple Pay, Google Pay and Link stand at the top
+of checkout and skip the address form: Stripe's page asks for the address. They
+are left out when you have more than one shipping zone, because the price then
+depends on an address nobody has given yet. The buttons show in demo mode too, so
+you can see them; turn them off under *Payments & checkout*.
 
 **Buyers get a confirmation** in the language they shopped in, once
 `RESEND_API_KEY` is set and `CONTACT_FROM_EMAIL` is an address on a domain you

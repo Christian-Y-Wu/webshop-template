@@ -7,6 +7,7 @@ import { clearCheckoutDraft } from '@/components/cart/checkout-page';
 import { useStore } from '@/components/providers/store-provider';
 import { siteConfig } from '@/config/site';
 import { analytics } from '@/lib/analytics';
+import { completeParkedOrder } from '@/lib/order-history';
 import type { TranslationKey } from '@/lib/i18n/dictionaries';
 import type { PaymentState } from '@/lib/payments/types';
 import { baseCurrency, cn, formatMoney } from '@/lib/utils';
@@ -48,6 +49,8 @@ export function OrderResult({
     // being cleared.
     if (!hydrated || handled.current || !done) return;
     handled.current = true;
+    const known = reference ?? id;
+    if (known) completeParkedOrder(known, total, state === 'paid');
     clearCart();
     clearCheckoutDraft();
     const key = `aura:purchase:${id ?? reference ?? ''}`;
@@ -58,7 +61,7 @@ export function OrderResult({
       // Private mode: at worst a reload is counted once more.
     }
     if (id) analytics.purchase(id, total);
-  }, [hydrated, done, clearCart, id, reference, total]);
+  }, [hydrated, done, state, clearCart, id, reference, total]);
 
   const { title, body, icon: Icon, tone } = LOOK[state];
 

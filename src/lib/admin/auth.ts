@@ -18,7 +18,7 @@ import { ADMIN_COOKIE, SESSION_HOURS, createSessionToken, timingSafeEqualStr, ve
    - The studio only exists when ADMIN_PASSWORD is set. No password, no admin
      surface — a fresh deploy exposes nothing. In production it must also be a
      real one: under 12 characters, and the studio stays off.
-   - Login is rate-limited per IP and for everyone together, and compares
+   - Login is rate-limited per IP, tighter while many IPs are guessing, and compares
      constant-time, so the password can't be brute-forced or timed.
    - Config WRITES are additionally restricted to `next dev` on your machine:
      the studio edits source files, which only makes sense (and only persists)
@@ -55,9 +55,12 @@ export function writesAllowed(): boolean {
    route), so a legitimate admin is never locked out by working.  */
 
 export function loginBlocked(req: NextRequest): { blocked: boolean; retryAfterS: number } {
-  const mine = rateLimitPeek(ADMIN_LOGIN_LIMIT, req);
-  const all = rateLimitPeekById(ADMIN_LOGIN_GLOBAL_LIMIT, 'all');
-  return { blocked: !mine.ok || !all.ok, retryAfterS: Math.max(mine.retryAfterS, all.retryAfterS) };
+  // Under attack from many addresses, each gets two guesses instead of five.
+  // Never none: shutting everybody out would hand the attacker the power to
+  // lock the owner out of their own store.
+  const underAttack = !rateLimitPeekById(ADMIN_LOGIN_GLOBAL_LIMIT, 'all').ok;
+  const mine = rateLimitPeek(underAttack ? { ...ADMIN_LOGIN_LIMIT, limit: 2 } : ADMIN_LOGIN_LIMIT, req);
+  return { blocked: !mine.ok, retryAfterS: mine.retryAfterS };
 }
 
 export function recordFailedLogin(req: NextRequest): void {

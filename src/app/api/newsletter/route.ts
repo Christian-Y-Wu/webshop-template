@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { siteConfig } from '@/config/site';
+import { welcomeDiscount } from '@/lib/discounts';
 import { LIMITS, cleanText, isBot, isValidEmail } from '@/lib/form-submission';
 import { notify } from '@/lib/notify';
 import { NEWSLETTER_LIMIT, rateLimit } from '@/lib/rate-limit';
@@ -19,15 +19,6 @@ import { fromStore, readJson } from '@/lib/security/request';
    than a hard-coded string that can drift out of sync.
    ========================================================================== */
 
-/** The first percentage discount is treated as the welcome offer. */
-function welcomeCode(): string | null {
-  const today = new Date().toISOString().slice(0, 10);
-  const code = siteConfig.discountCodes.find(
-    (d) => d.kind === 'percent' && d.value && !(d.endsAt && today > d.endsAt) && !(d.startsAt && today < d.startsAt),
-  );
-  return code?.code ?? null;
-}
-
 export async function POST(req: NextRequest) {
   if (!fromStore(req)) {
     return NextResponse.json({ ok: false, error: 'bad_origin' }, { status: 403 });
@@ -46,7 +37,7 @@ export async function POST(req: NextRequest) {
   const { body } = parsed;
 
   if (isBot(body)) {
-    return NextResponse.json({ ok: true, demo: false, discountCode: welcomeCode() });
+    return NextResponse.json({ ok: true, demo: false, discountCode: welcomeDiscount()?.code ?? null });
   }
 
   const email = cleanText(body.email, LIMITS.email);
@@ -75,6 +66,6 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     ok: true,
     demo: result.demo,
-    discountCode: welcomeCode(),
+    discountCode: welcomeDiscount()?.code ?? null,
   });
 }

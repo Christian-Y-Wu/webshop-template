@@ -66,6 +66,27 @@ function sweep(now: number) {
  *                             so the right-most entry.
  */
 export function clientIp(req: { headers: Headers }): string {
+  return networkOf(rawIp(req));
+}
+
+/**
+ * What one visitor can't change: their IPv4 address, or the first half of
+ * their IPv6 one. A single connection owns all 18 quintillion addresses in the
+ * other half, and could use a new one for every request.
+ */
+export function networkOf(ip: string): string {
+  const v4 = /(?:^|:)(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/.exec(ip);
+  if (v4) return v4[1];
+  const v6 = ip.replace(/^\[/, '').replace(/\](?::\d+)?$/, '').replace(/%.*$/, '');
+  if (!/^[\da-f:]+$/i.test(v6) || !v6.includes(':')) return ip;
+  const [head, tail] = v6.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
+  return `${groups.slice(0, 4).map((g) => (Number.parseInt(g, 16) || 0).toString(16)).join(':')}::/64`;
+}
+
+function rawIp(req: { headers: Headers }): string {
   const setting = (process.env.TRUSTED_PROXY ?? '').trim().toLowerCase();
   const realIp = req.headers.get('x-real-ip')?.trim();
 
@@ -234,4 +255,11 @@ export const AI_ASSIST_LIMIT: RateLimitRule = {
   name: 'ai-assist',
   limit: 40,
   windowMs: 10 * 60 * 1000,
+};
+
+/** Mollie's webhook, per payment. Mollie itself retries less often than this. */
+export const MOLLIE_WEBHOOK_LIMIT: RateLimitRule = {
+  name: 'mollie-webhook',
+  limit: 10,
+  windowMs: 60 * 60 * 1000,
 };

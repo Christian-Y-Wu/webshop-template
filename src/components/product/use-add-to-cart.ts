@@ -2,6 +2,7 @@
 
 import { useStore } from '@/components/providers/store-provider';
 import { useUI } from '@/components/providers/ui-provider';
+import { imageFor } from '@/lib/data/products';
 import type { Product } from '@/lib/types';
 
 interface AddInput {
@@ -29,7 +30,7 @@ export function useAddToCart() {
       toast({
         title: t(short ? 'cart.thatsAll' : 'product.added'),
         description: product.title,
-        image: product.images[0],
+        image: imageFor(product, input.color),
         variant: short ? 'default' : 'success',
       });
     }

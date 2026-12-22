@@ -75,3 +75,12 @@ export function homeCountry(): string {
 
 /** True while the price depends on a country the buyer hasn't picked yet. */
 export const shippingDependsOnCountry = siteConfig.checkout.shippingZones.length > 1;
+
+/**
+ * Wallet buttons (Apple Pay, Google Pay, Link) skip the address form: Stripe's
+ * own page collects the address. That only works when it can't change the price.
+ */
+export const walletsAvailable =
+  siteConfig.checkout.walletButtons &&
+  (siteConfig.checkout.provider === 'stripe' || siteConfig.checkout.provider === 'demo') &&
+  !shippingDependsOnCountry;

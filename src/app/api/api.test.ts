@@ -70,6 +70,19 @@ describe('POST /api/checkout', () => {
     expect(startCheckout).not.toHaveBeenCalled();
   });
 
+  it('takes a wallet order without an address, and ignores one that is sent along', async () => {
+    const lines = order.lines;
+    expect((await checkout(post('/api/checkout', { lines, express: true }))).status).toBe(200);
+    await checkout(post('/api/checkout', { ...order, express: true }));
+    for (const [sent] of startCheckout.mock.calls as [Order][]) {
+      expect(sent.express).toBe(true);
+      expect(sent.customer.address).toBeUndefined();
+      expect(sent.customer.email).toBe('');
+    }
+    // Only a real yes counts.
+    expect((await checkout(post('/api/checkout', { lines, express: 'yes' }))).status).toBe(400);
+  });
+
   it('slows down someone trying stolen cards', async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 60; i++) statuses.push((await checkout(post('/api/checkout', order))).status);
@@ -123,6 +136,21 @@ describe('webhooks', () => {
     for (const id of ['../customers', 'tr_x/../../methods', 'https://evil.example'])
       await mollieWebhook(post('/api/webhooks/mollie', `id=${encodeURIComponent(id)}`));
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe('one Mollie payment', () => {
+  it('can’t be reported over and over', async () => {
+    vi.stubEnv('MOLLIE_API_KEY', 'test_not_a_real_key');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 404 })));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      visitor += 1; // From a new address every time.
+      statuses.push((await mollieWebhook(post('/api/webhooks/mollie', 'id=tr_repeated01'))).status);
+    }
+    expect(statuses.slice(0, 10)).not.toContain(429);
+    expect(statuses.at(-1)).toBe(429);
   });
 });
 

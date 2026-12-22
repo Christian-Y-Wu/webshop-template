@@ -116,6 +116,9 @@ export function validateProducts(
           (c) => typeof c?.name === 'string' && c.name.trim() && typeof c.hex === 'string' && /^#[0-9a-f]{3,8}$/i.test(c.hex),
         );
       if (!ok) errors.push(`${label}: every colour needs a name and a hex value like #1a1816.`);
+      else if ((p.colors as { image?: unknown }[]).some((c) => c.image !== undefined && !(typeof c.image === 'string' && isImageSource(c.image)))) {
+        errors.push(`${label}: a colour’s photo is an https:// address, or a file in /public like /photos/blue.jpg.`);
+      }
     }
 
     const sizes = p.sizes;

@@ -14,10 +14,11 @@ import { siteConfig } from '@/config/site';
 import { analytics } from '@/lib/analytics';
 import { countryOptions } from '@/lib/countries';
 import type { TranslationKey } from '@/lib/i18n/dictionaries';
-import { parseCustomer, type CustomerField } from '@/lib/order/address';
+import { REGION_REQUIRED, parseCustomer, type CustomerField } from '@/lib/order/address';
+import { parkOrder, recordOrder } from '@/lib/order-history';
 import type { CartProblem } from '@/lib/order/price-cart';
 import { computeTotals } from '@/lib/order-totals';
-import { homeCountry, quoteShipping, shippableCountries, type DeliveryMethod } from '@/lib/shipping';
+import { homeCountry, quoteShipping, shippableCountries, walletsAvailable, type DeliveryMethod } from '@/lib/shipping';
 import {
   EMPTY_DETAILS,
   forgetDetails,
@@ -122,12 +123,16 @@ export function CheckoutPageContent() {
     });
   }
 
-  async function handlePay(e: React.FormEvent) {
+  function handlePay(e: React.FormEvent) {
     e.preventDefault();
     if (loading) return;
     const check = parseCustomer(details, method);
     if (check.missing.length > 0) return showMissing(check.missing);
+    void pay();
+  }
 
+  /** `express`: with a wallet, whose own page asks who and where. */
+  async function pay(express = false) {
     setLoading(true);
     setErrors([]);
     let leaving = false;
@@ -143,8 +148,11 @@ export function CheckoutPageContent() {
     } catch {
       // Private mode: the form just won't be remembered.
     }
-    if (remember) saveDetails(details);
-    else forgetDetails();
+    if (!express) {
+      if (remember) saveDetails(details);
+      else forgetDetails();
+    }
+    const bought = { total: toPay, currency: siteConfig.defaultCurrency, lines };
 
     try {
       const res = await fetch('/api/checkout', {
@@ -156,6 +164,7 @@ export function CheckoutPageContent() {
             productId, title, color, size, quantity, giftWrap,
           })),
           customer: details,
+          express,
           method,
           discountCode: totals.discountCode,
           expectedTotal: toPay,
@@ -164,7 +173,7 @@ export function CheckoutPageContent() {
       });
       const data = await res.json();
 
-      if ((data.url || data.placed) && newsletter) {
+      if ((data.url || data.placed) && newsletter && details.email) {
         // The order doesn't wait for it, and doesn't fail with it.
         void fetch('/api/newsletter', {
           method: 'POST',
@@ -176,11 +185,19 @@ export function CheckoutPageContent() {
 
       if (data.url) {
         leaving = true;
+        // A payment link never reports back, so nothing would file it later.
+        if (provider !== 'paymentLink') parkOrder(bought);
         window.location.assign(data.url);
         return;
       }
       if (data.placed) {
         analytics.purchase(data.reference, toPay);
+        recordOrder({
+          ...bought,
+          reference: data.reference,
+          placedAt: new Date().toISOString(),
+          status: toPay > 0 ? 'Awaiting payment' : 'Paid',
+        });
         setPlaced({ reference: data.reference, instructions: data.instructions, delivered: data.delivered });
         clearCheckoutDraft();
         clearCart();
@@ -313,6 +330,28 @@ export function CheckoutPageContent() {
               </Notice>
             )}
 
+            {walletsAvailable && method !== 'pickup' && !paused && !tooSmall && toPay > 0 && (
+              <div className="mt-8">
+                <p className="mb-2 text-center text-xs text-ink-muted">{t('checkout.express')}</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {['Apple Pay', 'Google Pay', 'Link'].map((wallet) => (
+                    <button
+                      key={wallet}
+                      type="button"
+                      onClick={() => pay(true)}
+                      disabled={loading}
+                      className="btn-outline min-h-11 px-2 py-2.5 text-xs sm:text-sm"
+                    >
+                      {wallet}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-6 flex items-center gap-3 text-xs text-ink-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">
+                  {t('checkout.orForm')}
+                </p>
+              </div>
+            )}
+
             <form ref={formRef} className="mt-8 space-y-8" onSubmit={handlePay} noValidate>
               <fieldset>
                 <legend className="mb-3 font-serif text-lg">{t('checkout.contact')}</legend>
@@ -366,7 +405,10 @@ export function CheckoutPageContent() {
                       {field('line2', 'checkout.line2', { autoComplete: 'address-line2', wide: true })}
                       {field('postalCode', 'checkout.postalCode', { autoComplete: 'postal-code' })}
                       {field('city', 'checkout.city', { autoComplete: 'address-level2' })}
-                      {field('region', 'checkout.region', { autoComplete: 'address-level1', wide: true })}
+                      {field('region', REGION_REQUIRED.has(details.country) ? 'checkout.regionRequired' : 'checkout.region', {
+                        autoComplete: 'address-level1',
+                        wide: true,
+                      })}
                     </>
                   )}
                   {field('note', 'checkout.note', { wide: true, maxLength: 500 })}

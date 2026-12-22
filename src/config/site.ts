@@ -190,7 +190,7 @@ const defaults: SiteConfig = {
   // Kept product-neutral so the copy works in either store mode. In 'catalog'
   // mode you may want to point these at collections (e.g. /collections/sale).
   announcements: [
-    { text: 'Complimentary shipping on orders over $75 — worldwide', href: '/pages/shipping' },
+    { text: 'Complimentary shipping on orders over {freeShipping} — worldwide', href: '/pages/shipping' },
     { text: 'Secure checkout · Tracked delivery', href: '/pages/shipping' },
     { text: '30-day easy returns, free of charge', href: '/pages/returns' },
   ],
@@ -372,6 +372,7 @@ const defaults: SiteConfig = {
     paused: false,
     pausedMessage: 'We’re taking a short break and not accepting orders right now. Back soon!',
     expressCheckout: true,
+    walletButtons: true,
   },
 
   // ---- Imagery ----------------------------------------------------------

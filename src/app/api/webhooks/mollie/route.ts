@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { fulfilMollie } from '@/lib/payments/mollie';
-import { WEBHOOK_LIMIT, rateLimit } from '@/lib/rate-limit';
+import { MOLLIE_WEBHOOK_LIMIT, WEBHOOK_LIMIT, rateLimit, rateLimitById } from '@/lib/rate-limit';
 import { readText } from '@/lib/security/request';
 
 /* ==========================================================================
@@ -20,6 +20,10 @@ export async function POST(req: NextRequest) {
   const raw = await readText(req, 4096);
   const id = new URLSearchParams(raw ?? '').get('id');
   if (!id) return NextResponse.json({ error: 'bad_request' }, { status: 400 });
+  // One known id could otherwise be posted over and over, a call to Mollie each.
+  if (!rateLimitById(MOLLIE_WEBHOOK_LIMIT, id.slice(0, 80)).ok) {
+    return NextResponse.json({ error: 'rate_limited' }, { status: 429 });
+  }
 
   try {
     const result = await fulfilMollie(id);

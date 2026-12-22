@@ -226,8 +226,10 @@ export interface CheckoutConfig {
   /** Stop taking orders — holidays, a stock count, a move. Browsing still works. */
   paused: boolean;
   pausedMessage: string;
-  /** Show the express-checkout (Apple/Google/Shop Pay) button row. */
+  /** "Buy it now" on product pages: past the cart, straight to checkout. */
   expressCheckout: boolean;
+  /** Apple Pay, Google Pay and Link at the top of checkout. Stripe only. */
+  walletButtons: boolean;
 }
 
 export const PAYMENT_PROVIDER_CATALOG: {
@@ -755,7 +757,7 @@ export const STORE_TYPE_CATALOG: {
         secondaryCtaHref: '/collections/best-sellers',
       },
       announcements: [
-        { text: 'Free shipping over $75 — worldwide', href: '/pages/shipping' },
+        { text: 'Free shipping over {freeShipping} — worldwide', href: '/pages/shipping' },
         { text: '30-day easy returns', href: '/pages/returns' },
       ],
       homeSections: sections(['marquee', 'featuredCollections', 'featuredProducts', 'valueProps', 'categoryGrid', 'editorial', 'testimonials', 'instagram', 'faq', 'newsletter']),
@@ -867,7 +869,7 @@ export const STORE_TYPE_CATALOG: {
         secondaryCtaHref: '/collections/best-sellers',
       },
       announcements: [
-        { text: 'Free shipping over $50', href: '/pages/shipping' },
+        { text: 'Free shipping over {freeShipping}', href: '/pages/shipping' },
         { text: 'Freshly made to order' },
       ],
       homeSections: sections(['marquee', 'featuredProducts', 'valueProps', 'categoryGrid', 'editorial', 'story', 'testimonials', 'faq', 'newsletter']),
@@ -895,7 +897,7 @@ export const STORE_TYPE_CATALOG: {
         secondaryCtaHref: '/collections/best-sellers',
       },
       announcements: [
-        { text: 'Complimentary shipping over $75', href: '/pages/shipping' },
+        { text: 'Complimentary shipping over {freeShipping}', href: '/pages/shipping' },
         { text: '30-day easy returns', href: '/pages/returns' },
       ],
       homeSections: sections(['marquee', 'featuredCollections', 'featuredProducts', 'valueProps', 'categoryGrid', 'editorial', 'story', 'testimonials', 'instagram', 'newsletter']),
@@ -1056,7 +1058,7 @@ const CORNER_STYLES: CornerStyle[] = CORNER_STYLE_CATALOG.map((c) => c.value);
 
 const FEATURE_KEYS = new Set<string>(FEATURE_CATALOG.map((f) => f.key));
 const SOCIAL_KEYS = new Set(['instagram', 'tiktok', 'pinterest', 'youtube', 'facebook']);
-const CHECKOUT_FLAGS = ['expressCheckout', 'pricesIncludeTax', 'storePickup', 'customerEmails', 'paused'];
+const CHECKOUT_FLAGS = ['expressCheckout', 'walletButtons', 'pricesIncludeTax', 'storePickup', 'customerEmails', 'paused'];
 const CHECKOUT_TEXTS = ['instructions', 'pickupInstructions', 'pausedMessage'];
 const CHECKOUT_AMOUNTS = ['taxRatePercent', 'shippingFlatRate', 'minimumOrder'];
 

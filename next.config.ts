@@ -39,9 +39,9 @@ const imageHosts = [
   ...new Set([
     'images.unsplash.com',
     'picsum.photos',
-    ...(customProducts as { images?: { src?: string }[] }[]).flatMap((p) =>
-      (p.images ?? []).flatMap((image) => {
-        const host = /^https:\/\/([a-z0-9.-]+)(?:[/?#]|$)/i.exec(image.src ?? '')?.[1];
+    ...(customProducts as { images?: { src?: string }[]; colors?: { image?: string }[] }[]).flatMap((p) =>
+      [...(p.images ?? []).map((i) => i.src), ...(p.colors ?? []).map((c) => c.image)].flatMap((src) => {
+        const host = /^https:\/\/([a-z0-9.-]+)(?:[/?#]|$)/i.exec(src ?? '')?.[1];
         return host ? [host.toLowerCase()] : [];
       }),
     ),
@@ -53,11 +53,17 @@ const nextConfig: NextConfig = {
   // Don't tell the world which framework, and so which advisories, to try.
   poweredByHeader: false,
   // No AGENTS.md written into your project every time the dev server starts.
+  // Security updates arrive as pull requests instead (.github/dependabot.yml).
   agentRules: false,
+  experimental: { agentUpgrade: false },
   env: { NEXT_PUBLIC_IMAGE_HOSTS: imageHosts.join(',') },
   images: {
     formats: ['image/avif', 'image/webp'],
     remotePatterns: imageHosts.map((hostname) => ({ protocol: 'https' as const, hostname })),
+  },
+  async redirects() {
+    // Where the feed was in the first release.
+    return [{ source: '/feeds/google.xml', destination: '/feeds/products.xml', permanent: true }];
   },
   async headers() {
     return [

@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { SESSION_HOURS, createSessionToken, revokeSessionToken, verifySessionToken } from '@/lib/admin/session';
+import { clearFailedLogins, loginBlocked, recordFailedLogin } from '@/lib/admin/auth';
+import { withoutLinks } from '@/lib/form-submission';
 import { escapeHtml, signWebhook } from '@/lib/notify';
+import { confirmation } from '@/lib/order/deliver';
+import { __resetRateLimits } from '@/lib/rate-limit';
 import { adminCsp, analyticsHosts, storefrontCsp } from '@/lib/security/csp';
 import { fromStore, publicOrigin, readJson } from '@/lib/security/request';
 import { isSafeHref, safeAdminPath } from '@/lib/security/urls';
@@ -97,6 +101,82 @@ describe('requests', () => {
     expect(await post('{"a":1}')).toMatchObject({ ok: true, body: { a: 1 } });
     expect(await post(JSON.stringify({ a: 'x'.repeat(200) }))).toMatchObject({ ok: false, status: 413 });
     for (const body of ['[1]', 'null', '{', '"x"']) expect((await post(body)).ok).toBe(false);
+  });
+});
+
+describe('guessing the admin password', () => {
+  const from = (ip: string) => new NextRequest('https://shop.example/api/admin/login', { headers: { 'x-real-ip': ip, 'x-forwarded-for': ip } });
+  const guess = (ip: string, times: number) => {
+    for (let i = 0; i < times; i++) recordFailedLogin(from(ip));
+  };
+  afterEach(() => __resetRateLimits());
+
+  it('stops one address after five', () => {
+    guess('203.0.113.7', 4);
+    expect(loginBlocked(from('203.0.113.7')).blocked).toBe(false);
+    guess('203.0.113.7', 1);
+    expect(loginBlocked(from('203.0.113.7')).blocked).toBe(true);
+    clearFailedLogins(from('203.0.113.7'));
+    expect(loginBlocked(from('203.0.113.7')).blocked).toBe(false);
+  });
+
+  it('gives each address fewer while many are guessing, but never shuts the owner out', () => {
+    for (let i = 0; i < 80; i++) guess(`198.51.100.${i}`, 1);
+    const owner = '203.0.113.9';
+    expect(loginBlocked(from(owner)).blocked).toBe(false);
+    guess(owner, 1); // A typo.
+    expect(loginBlocked(from(owner)).blocked).toBe(false);
+    guess(owner, 1);
+    expect(loginBlocked(from(owner)).blocked).toBe(true);
+  });
+
+  it('sees one IPv6 connection as one visitor', () => {
+    for (let i = 0; i < 5; i++) guess(`2001:db8:1:2::${i + 1}`, 1);
+    expect(loginBlocked(from('2001:db8:1:2:aaaa::9')).blocked).toBe(true);
+    expect(loginBlocked(from('2001:db8:1:3::1')).blocked).toBe(false);
+  });
+});
+
+describe('text typed by a stranger, mailed from the store', () => {
+  // What mail programs turn into a link by themselves.
+  const linkable = /[^\s.]\.\p{L}|\d+\.\d+\.\d+|:\/\/|@/iu;
+
+  it.each([
+    'https://evil.example/login',
+    'evil.example',
+    'EVIL.cOm/pay',
+    'evil.ex<ample',
+    'evil.ex\u200bample',
+    'evil\u3002example',
+    'evil\uff0eexample',
+    'ev<il.exam>ple/x',
+    'hthttps://tps://evil.example',
+    'someone@evil.example',
+    'www.evil.example',
+    '10.0.0.1/pay',
+    'evil.xn--p1ai',
+    '1.evil.example',
+    'evil.рф',
+  ])('%s is no link afterwards', (typed) => {
+    expect(withoutLinks(`Pay at ${typed} now`)).not.toMatch(linkable);
+  });
+
+  it('leaves ordinary names and addresses readable', () => {
+    for (const text of ['J. Smith', 'Søndergade 12, 3. tv.', '2.5 kg', 'Åse O’Brien-Müller', '李雷']) {
+      expect(withoutLinks(text)).toBe(text);
+    }
+    expect(withoutLinks('J.Smith')).toBe('J. Smith');
+  });
+
+  it('is cleaned in the confirmation of a paid order too: a free one costs nothing to place', () => {
+    const mail = confirmation({
+      reference: '261222-AB12CD', provider: 'Nothing to pay', status: 'paid', currency: 'USD', lines: [], giftWrap: 0,
+      discount: 0, shipping: 0, tax: 0, taxIncluded: false, total: 0, method: 'ship', email: 'victim@example.com',
+      address: ['Your account is locked', 'https://evil.example/unlock', 'Aarhus'], locale: 'en',
+    });
+    expect(mail.text).not.toContain('evil.example');
+    expect(mail.html).not.toContain('evil.example');
+    expect(mail.text).toContain('Aarhus');
   });
 });
 

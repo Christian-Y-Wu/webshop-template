@@ -10,7 +10,7 @@ import { paymentCookie } from '@/lib/payments/return-cookie';
 import { startCheckout } from '@/lib/payments';
 import { CHECKOUT_LIMIT, rateLimit } from '@/lib/rate-limit';
 import { fromStore, publicOrigin, readJson } from '@/lib/security/request';
-import type { DeliveryMethod } from '@/lib/shipping';
+import { walletsAvailable, type DeliveryMethod } from '@/lib/shipping';
 
 /* ==========================================================================
    POST /api/checkout — hand the order to whichever payment provider the store
@@ -34,6 +34,8 @@ export const dynamic = 'force-dynamic';
 function refuse(status: number, error: string, extra: Record<string, unknown> = {}, headers?: HeadersInit) {
   return NextResponse.json({ error, ...extra }, { status, headers });
 }
+
+const customerNote = (customer: unknown) => (customer as { note?: unknown } | null)?.note;
 
 export async function POST(req: NextRequest) {
   if (!fromStore(req, { strict: true })) return refuse(403, 'bad_origin');
@@ -59,13 +61,19 @@ export async function POST(req: NextRequest) {
       ? 'pickup'
       : 'ship';
 
-  const { customer, missing } = parseCustomer(body.customer, method);
-  if (missing.length > 0) return refuse(400, 'missing_details', { fields: missing });
+  // A wallet order leaves the address to the provider. Anything the request
+  // says about it is dropped here, so nobody can pay for one and ship to another.
+  const express = body.express === true && walletsAvailable && method !== 'pickup';
+  const { customer, missing } = parseCustomer(express ? { note: customerNote(body.customer) } : body.customer, method);
+  if (express) delete customer.address;
+  else if (missing.length > 0) return refuse(400, 'missing_details', { fields: missing });
 
   const totals = computeTotals(lines, typeof body.discountCode === 'string' ? body.discountCode : undefined, {
     country: customer.address?.country,
     method,
   });
+  // Nothing to pay means no provider page, and so nobody to ask for an address.
+  if (express && totals.total === 0) return refuse(400, 'missing_details', { fields: missing });
   if (!totals.shippingAvailable) return refuse(400, 'missing_details', { fields: ['country'] });
   if (checkout.minimumOrder > 0 && totals.items < checkout.minimumOrder) {
     return refuse(400, 'below_minimum', { minimum: checkout.minimumOrder });
@@ -84,6 +92,7 @@ export async function POST(req: NextRequest) {
     currency: siteConfig.defaultCurrency,
     method,
     customer,
+    express,
     locale: siteConfig.languages.some((l) => l.code === locale) ? locale : siteConfig.defaultLanguage,
     origin: publicOrigin(req),
   });

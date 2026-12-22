@@ -1,4 +1,4 @@
-import type { Product } from '@/lib/types';
+import type { Product, ProductImage } from '@/lib/types';
 import { siteConfig } from '@/config/site';
 import customProductsJson from './custom-products.json';
 
@@ -714,6 +714,15 @@ export function getProductById(id: string) {
 export function priceFor(product: Pick<Product, 'price' | 'sizePrices'>, size?: string): number {
   const special = size !== undefined && product.sizePrices && Object.hasOwn(product.sizePrices, size);
   return special ? product.sizePrices![size!] : product.price;
+}
+
+/** The photo of one colour, or the product's first when it has none. */
+export function imageFor(product: Product, color?: string): ProductImage {
+  const src = product.colors?.find((c) => c.name === color)?.image;
+  if (!src) return product.images[0];
+  return (
+    product.images.find((i) => i.src === src) ?? { seed: `${product.slug}-${color}`, alt: `${product.title}, ${color}`, src }
+  );
 }
 
 /** The cheapest size, and whether other sizes cost more ("From $25"). */
