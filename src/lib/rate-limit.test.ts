@@ -69,4 +69,9 @@ describe('networkOf', () => {
   ])('%s is %s', (ip, network) => {
     expect(networkOf(ip)).toBe(network);
   });
+
+  it('can be as wide as one customer', () => {
+    expect(networkOf('2001:db8:1:2::1', 3)).toBe('2001:db8:1::/48');
+    expect(networkOf('203.0.113.7', 3)).toBe('203.0.113.7');
+  });
 });

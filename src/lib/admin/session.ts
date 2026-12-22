@@ -110,3 +110,25 @@ export async function verifySessionToken(
   const expected = await signPayload(`${expires}.${id}`, password);
   return timingSafeEqualStr(sig, expected) && !revoked.has(id);
 }
+
+/* ---- Known browsers --------------------------------------------------------
+   "This browser has signed in before." Not a session and no way in: it only
+   gives the login its own count of wrong passwords (see attemptLogin). Signed
+   with the same key, so changing the password forgets every browser. */
+
+export const DEVICE_COOKIE = process.env.NODE_ENV === 'production' ? '__Secure-aura_known' : 'aura_known';
+export const DEVICE_DAYS = 180;
+
+export async function createDeviceToken(password: string): Promise<string> {
+  const id = toHex(crypto.getRandomValues(new Uint8Array(12)));
+  // The word keeps it from ever being taken for a session, or the other way round.
+  const payload = `known.${Date.now() + DEVICE_DAYS * 86_400_000}.${id}`;
+  return `${payload}.${await signPayload(payload, password)}`;
+}
+
+/** The browser's id, or null when the mark is missing, expired or not ours. */
+export async function readDeviceToken(token: string | undefined, password: string): Promise<string | null> {
+  const [, expires, id, sig] = /^known\.(\d{13})\.([0-9a-f]{24})\.([0-9a-f]{64})$/.exec(token ?? '') ?? [];
+  if (!sig || Number(expires) < Date.now()) return null;
+  return timingSafeEqualStr(sig, await signPayload(`known.${expires}.${id}`, password)) ? id : null;
+}

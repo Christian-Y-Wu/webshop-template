@@ -17,7 +17,7 @@ What doesn't exist can't be hacked — that is the template's main defence.
 | Property | How |
 | --- | --- |
 | **Off by default** | The studio only exists when `ADMIN_PASSWORD` is set. A fresh deploy exposes nothing. In production a password under 12 characters keeps it off too. |
-| **Login protection** | Rate-limited per IP (5 attempts / 15 min; an IPv6 connection counts as one). While many addresses are guessing at once each gets 2, never 0, so nobody can lock you out by failing on purpose. Constant-time password comparison — no brute-forcing, no timing side channel. |
+| **Login protection** | 5 wrong passwords per visitor and 60 from everybody together, per 15 minutes. One IPv6 customer (/48) counts as one visitor. A browser that has signed in before has 5 tries of its own, so strangers can't lock you out by failing on purpose; its mark (`aura_known`, 180 days, `HttpOnly`) opens nothing by itself, and changing the password cancels it. Constant-time password comparison — no brute-forcing, no timing side channel. |
 | **Sessions** | Signed HMAC-SHA256 tokens in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` in production), 8-hour expiry. Signing out also ends a copied cookie, on that server instance. Changing the password invalidates all sessions; so does changing the optional `ADMIN_SESSION_SECRET`, which you should set if the password could be guessed from a leaked token. |
 | **Route protection** | `src/proxy.ts` verifies the signature on every `/admin` request; every API route verifies it again itself. |
 | **Injected scripts** | Every studio page has its own nonce in the Content-Security-Policy: a `<script>` that got into the page doesn't run. |

@@ -65,16 +65,17 @@ function sweep(now: number) {
  *   unset                     Vercel: its own x-real-ip. Anywhere else: one proxy,
  *                             so the right-most entry.
  */
-export function clientIp(req: { headers: Headers }): string {
-  return networkOf(rawIp(req));
+export function clientIp(req: { headers: Headers }, v6Groups?: number): string {
+  return networkOf(rawIp(req), v6Groups);
 }
 
 /**
  * What one visitor can't change: their IPv4 address, or the first half of
  * their IPv6 one. A single connection owns all 18 quintillion addresses in the
- * other half, and could use a new one for every request.
+ * other half, and could use a new one for every request. Some get more: with
+ * `v6Groups` 3 it is the /48 a provider hands one customer at most.
  */
-export function networkOf(ip: string): string {
+export function networkOf(ip: string, v6Groups = 4): string {
   const v4 = /(?:^|:)(\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?$/.exec(ip);
   if (v4) return v4[1];
   const v6 = ip.replace(/^\[/, '').replace(/\](?::\d+)?$/, '').replace(/%.*$/, '');
@@ -83,7 +84,7 @@ export function networkOf(ip: string): string {
   const left = head ? head.split(':') : [];
   const right = tail ? tail.split(':') : [];
   const groups = [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right];
-  return `${groups.slice(0, 4).map((g) => (Number.parseInt(g, 16) || 0).toString(16)).join(':')}::/64`;
+  return `${groups.slice(0, v6Groups).map((g) => (Number.parseInt(g, 16) || 0).toString(16)).join(':')}::/${v6Groups * 16}`;
 }
 
 function rawIp(req: { headers: Headers }): string {
@@ -141,10 +142,6 @@ export function rateLimitById(rule: RateLimitRule, id: string): RateLimitResult 
 }
 
 /** Peek at a bucket without counting the request against it. */
-export function rateLimitPeek(rule: RateLimitRule, req: NextRequest): RateLimitResult {
-  return rateLimitPeekById(rule, clientIp(req));
-}
-
 export function rateLimitPeekById(rule: RateLimitRule, id: string): RateLimitResult {
   const bucket = buckets.get(bucketKey(rule, id));
   const now = Date.now();
@@ -162,8 +159,8 @@ export function rateLimitPeekById(rule: RateLimitRule, id: string): RateLimitRes
 }
 
 /** Forget a bucket — e.g. after a successful login. */
-export function rateLimitReset(rule: RateLimitRule, req: NextRequest): void {
-  buckets.delete(bucketKey(rule, clientIp(req)));
+export function rateLimitResetById(rule: RateLimitRule, id: string): void {
+  buckets.delete(bucketKey(rule, id));
 }
 
 /** Test-only: drop every bucket so cases can't leak into each other. */
@@ -175,8 +172,9 @@ export function __resetRateLimits(): void {
 /* ---- The rules the app actually uses -------------------------------------- */
 
 /**
- * Failed admin logins from EVERYONE together. The per-IP limit stops one
- * machine; this stops a thousand of them taking five guesses each.
+ * Wrong admin passwords from EVERYONE together. The limit per visitor stops one
+ * machine; this stops a thousand of them taking five guesses each. A browser
+ * that has signed in before is not held to it (src/lib/admin/auth.ts).
  */
 export const ADMIN_LOGIN_GLOBAL_LIMIT: RateLimitRule = {
   name: 'admin-login-all',

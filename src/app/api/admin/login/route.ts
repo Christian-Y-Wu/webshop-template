@@ -1,17 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import {
-  adminEnabled,
-  checkPassword,
-  clearFailedLogins,
-  issueSession,
-  loginBlocked,
-  recordFailedLogin,
-  passwordTooWeak,
-} from '@/lib/admin/auth';
+import { adminEnabled, attemptLogin, issueDevice, issueSession, passwordTooWeak } from '@/lib/admin/auth';
 import { fromStore, readJson } from '@/lib/security/request';
 
 /* POST /api/admin/login — exchange the admin password for a signed session
-   cookie. Rate-limited per IP and overall; constant-time comparison. */
+   cookie. The limits live in attemptLogin(). */
 
 export const dynamic = 'force-dynamic';
 
@@ -29,14 +21,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'bad_origin' }, { status: 403 });
   }
 
-  const { blocked, retryAfterS } = loginBlocked(req);
-  if (blocked) {
-    return NextResponse.json(
-      { error: 'rate_limited', retryAfterS },
-      { status: 429, headers: { 'Retry-After': String(retryAfterS) } },
-    );
-  }
-
   const parsed = await readJson(req, 4096);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   const { body } = parsed;
@@ -46,16 +30,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'missing_password' }, { status: 400 });
   }
 
-  const ok = await checkPassword(body.password);
-
-  if (!ok) {
-    recordFailedLogin(req);
-    return NextResponse.json({ error: 'invalid_password' }, { status: 401 });
+  const attempt = await attemptLogin(req, body.password);
+  if (!attempt.ok) {
+    return attempt.blocked
+      ? NextResponse.json(
+          { error: 'rate_limited', retryAfterS: attempt.retryAfterS },
+          { status: 429, headers: { 'Retry-After': String(attempt.retryAfterS) } },
+        )
+      : NextResponse.json({ error: 'invalid_password' }, { status: 401 });
   }
 
-  clearFailedLogins(req);
-  const cookie = await issueSession();
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(cookie.name, cookie.value, cookie.options);
+  for (const cookie of [await issueSession(), await issueDevice()]) {
+    res.cookies.set(cookie.name, cookie.value, cookie.options);
+  }
   return res;
 }

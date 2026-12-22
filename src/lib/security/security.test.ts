@@ -1,7 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { SESSION_HOURS, createSessionToken, revokeSessionToken, verifySessionToken } from '@/lib/admin/session';
-import { clearFailedLogins, loginBlocked, recordFailedLogin } from '@/lib/admin/auth';
+import {
+  DEVICE_COOKIE,
+  SESSION_HOURS,
+  createDeviceToken,
+  createSessionToken,
+  readDeviceToken,
+  revokeSessionToken,
+  verifySessionToken,
+} from '@/lib/admin/session';
+import { POST as login } from '@/app/api/admin/login/route';
 import { withoutLinks } from '@/lib/form-submission';
 import { escapeHtml, signWebhook } from '@/lib/notify';
 import { confirmation } from '@/lib/order/deliver';
@@ -105,35 +113,69 @@ describe('requests', () => {
 });
 
 describe('guessing the admin password', () => {
-  const from = (ip: string) => new NextRequest('https://shop.example/api/admin/login', { headers: { 'x-real-ip': ip, 'x-forwarded-for': ip } });
-  const guess = (ip: string, times: number) => {
-    for (let i = 0; i < times; i++) recordFailedLogin(from(ip));
-  };
+  const PASSWORD = 'correct-horse-battery';
+  const guess = (ip: string, password = 'wrong', cookie = '') =>
+    login(
+      new NextRequest('https://shop.example/api/admin/login', {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+        headers: { origin: 'https://shop.example', 'content-type': 'application/json', 'x-real-ip': ip, 'x-forwarded-for': ip, cookie },
+      }),
+    );
+  const statuses = async (...guesses: ReturnType<typeof guess>[]) => (await Promise.all(guesses)).map((r) => r.status);
+  beforeEach(() => {
+    __resetRateLimits();
+    vi.stubEnv('ADMIN_PASSWORD', PASSWORD);
+  });
   afterEach(() => __resetRateLimits());
 
-  it('stops one address after five', () => {
-    guess('203.0.113.7', 4);
-    expect(loginBlocked(from('203.0.113.7')).blocked).toBe(false);
-    guess('203.0.113.7', 1);
-    expect(loginBlocked(from('203.0.113.7')).blocked).toBe(true);
-    clearFailedLogins(from('203.0.113.7'));
-    expect(loginBlocked(from('203.0.113.7')).blocked).toBe(false);
+  it('stops after five, and starts over once you are in', async () => {
+    for (let i = 0; i < 4; i++) expect((await guess('203.0.113.7')).status).toBe(401);
+    expect((await guess('203.0.113.7', PASSWORD)).status).toBe(200);
+    for (let i = 0; i < 5; i++) expect((await guess('203.0.113.7')).status).toBe(401);
+    const blocked = await guess('203.0.113.7', PASSWORD);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(0);
   });
 
-  it('gives each address fewer while many are guessing, but never shuts the owner out', () => {
-    for (let i = 0; i < 80; i++) guess(`198.51.100.${i}`, 1);
-    const owner = '203.0.113.9';
-    expect(loginBlocked(from(owner)).blocked).toBe(false);
-    guess(owner, 1); // A typo.
-    expect(loginBlocked(from(owner)).blocked).toBe(false);
-    guess(owner, 1);
-    expect(loginBlocked(from(owner)).blocked).toBe(true);
+  it('counts guesses sent at the same moment', async () => {
+    const all = await statuses(...Array.from({ length: 40 }, () => guess('203.0.113.8')));
+    expect(all.filter((s) => s === 401)).toHaveLength(5);
   });
 
-  it('sees one IPv6 connection as one visitor', () => {
-    for (let i = 0; i < 5; i++) guess(`2001:db8:1:2::${i + 1}`, 1);
-    expect(loginBlocked(from('2001:db8:1:2:aaaa::9')).blocked).toBe(true);
-    expect(loginBlocked(from('2001:db8:1:3::1')).blocked).toBe(false);
+  it('sees one IPv6 customer as one visitor', async () => {
+    for (let i = 1; i <= 5; i++) await guess(`2001:db8:1:${i}::1`);
+    expect((await guess('2001:db8:1:9::9')).status).toBe(429);
+    expect((await guess('2001:db8:2::1')).status).toBe(401);
+  });
+
+  it('has a ceiling for everybody together, which doesn’t lock the owner out', async () => {
+    const signedIn = await guess('203.0.113.9', PASSWORD);
+    const mark = signedIn.cookies.get(DEVICE_COOKIE)!;
+    expect(signedIn.headers.getSetCookie().find((c) => c.startsWith(DEVICE_COOKIE))).toMatch(/HttpOnly/i);
+    const known = `${mark.name}=${mark.value}`;
+
+    const flood = await statuses(...Array.from({ length: 100 }, (_, i) => guess(`198.51.100.${i}`)));
+    expect(flood.filter((s) => s === 401)).toHaveLength(60);
+    expect((await guess('192.0.2.1', PASSWORD)).status).toBe(429);
+
+    // The owner's own browser: from anywhere, with a typo, and still limited.
+    expect((await guess('192.0.2.2', 'typo', known)).status).toBe(401);
+    expect((await guess('192.0.2.2', PASSWORD, known)).status).toBe(200);
+    for (let i = 0; i < 5; i++) expect((await guess(`192.0.2.${10 + i}`, 'wrong', known)).status).toBe(401);
+    expect((await guess('192.0.2.99', 'wrong', known)).status).toBe(429);
+  });
+
+  it('takes no made-up mark, and none from before the password changed', async () => {
+    const mark = await createDeviceToken(PASSWORD);
+    expect(await readDeviceToken(mark, PASSWORD)).toMatch(/^[0-9a-f]{24}$/);
+    expect(await readDeviceToken(mark, 'another-password')).toBeNull();
+    expect(await readDeviceToken(mark.replace(/.$/, (c) => (c === '0' ? '1' : '0')), PASSWORD)).toBeNull();
+    expect(await readDeviceToken(undefined, PASSWORD)).toBeNull();
+    // Nor is it a session, or a session a mark.
+    expect(await verifySessionToken(mark, PASSWORD)).toBe(false);
+    expect(await verifySessionToken(mark.replace('known.', ''), PASSWORD)).toBe(false);
+    expect(await readDeviceToken(`known.${await createSessionToken(PASSWORD)}`, PASSWORD)).toBeNull();
   });
 });
 
