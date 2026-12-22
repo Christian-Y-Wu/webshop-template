@@ -32,6 +32,7 @@ export function SearchResults() {
     <div className="container-page pt-6">
       <Breadcrumbs items={[{ name: 'Home', href: '/' }, { name: 'Search', href: '/search' }]} className="mb-6" />
 
+      <h1 className="sr-only">Search</h1>
       <div className="mx-auto max-w-2xl">
         <div className="flex items-center gap-3 rounded-pill border border-line bg-surface px-5 py-3.5 focus-within:border-ink">
           <Search size={20} className="text-ink-muted" />

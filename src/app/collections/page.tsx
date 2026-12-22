@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowUpRight } from 'lucide-react';
+import { siteConfig } from '@/config/site';
 import { collections } from '@/lib/data/collections';
 import { getProductsByCollection } from '@/lib/data/products';
 import { buildMetadata } from '@/lib/seo';
@@ -10,7 +11,7 @@ import { Reveal } from '@/components/ui/reveal';
 
 export const metadata: Metadata = buildMetadata({
   title: 'All Collections',
-  description: 'Browse every AURA collection — from new arrivals to the pieces our community loves most.',
+  description: `Browse every ${siteConfig.name} collection — from new arrivals to the pieces people come back for.`,
   path: '/collections',
 });
 

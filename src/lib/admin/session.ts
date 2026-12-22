@@ -3,23 +3,28 @@
 
    Stateless, signed session tokens for the Admin Studio:
 
-     token = "<expiresAtMs>.<hex HMAC-SHA256 of expiresAtMs>"
+     token = "<expiresAtMs>.<random id>.<hex HMAC-SHA256 of both>"
 
-   - The signing key is derived from ADMIN_PASSWORD, so there is no second
-     secret to manage, and changing the password invalidates every session.
-   - Uses only the Web Crypto API (globalThis.crypto), so the exact same code
-     runs in the Edge middleware AND in Node API routes.
-   - No session store: nothing to leak, nothing to clean up. A token is valid
-     iff its signature checks out and it hasn't expired.
+   - The signing key is stretched from ADMIN_PASSWORD with PBKDF2 (600,000
+     rounds), so a stolen cookie is not a quick way to guess the password.
+     Changing the password signs everyone out. Set ADMIN_SESSION_SECRET to mix
+     in a second, random secret and make guessing pointless altogether.
+   - Uses only the Web Crypto API, so the exact same code runs in the proxy
+     that guards /admin and in the API routes.
+   - No session store: nothing to leak. Signing out also puts the token on a
+     short list this server instance refuses until it would have expired.
    ========================================================================== */
 
-export const ADMIN_COOKIE = 'aura_admin';
+/** `__Host-` makes the browser insist on HTTPS, path=/ and no other subdomain. */
+export const ADMIN_COOKIE =
+  process.env.NODE_ENV === 'production' ? '__Host-aura_admin' : 'aura_admin';
 export const SESSION_HOURS = 8;
 
 const encoder = new TextEncoder();
+const ITERATIONS = 600_000;
 
-function toHex(buf: ArrayBuffer): string {
-  return Array.from(new Uint8Array(buf))
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
@@ -37,39 +42,71 @@ export function timingSafeEqualStr(a: string, b: string): boolean {
   return diff === 0;
 }
 
-async function signingKey(password: string): Promise<CryptoKey> {
-  // Domain-separated so the raw password never doubles as key material elsewhere.
-  const material = encoder.encode(`aura-admin-session-v1:${password}`);
-  const digest = await crypto.subtle.digest('SHA-256', material);
-  return crypto.subtle.importKey('raw', digest, { name: 'HMAC', hash: 'SHA-256' }, false, [
-    'sign',
-  ]);
+/* Stretching takes a moment on purpose, so the key is made once per password
+   and kept in memory — a page view must not pay for it. */
+let cached: { password: string; secret: string; key: Promise<CryptoKey> } | null = null;
+
+async function deriveKey(password: string, secret: string): Promise<CryptoKey> {
+  const material = await crypto.subtle.importKey('raw', encoder.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      hash: 'SHA-256',
+      iterations: ITERATIONS,
+      salt: encoder.encode(`aura-admin-session-v2:${secret}`),
+    },
+    material,
+    { name: 'HMAC', hash: 'SHA-256', length: 256 },
+    false,
+    ['sign'],
+  );
+}
+
+function signingKey(password: string): Promise<CryptoKey> {
+  const secret = process.env.ADMIN_SESSION_SECRET?.trim() ?? '';
+  if (!cached || cached.password !== password || cached.secret !== secret) {
+    cached = { password, secret, key: deriveKey(password, secret) };
+  }
+  return cached.key;
 }
 
 async function signPayload(payload: string, password: string): Promise<string> {
-  const key = await signingKey(password);
-  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(payload));
-  return toHex(sig);
+  const sig = await crypto.subtle.sign('HMAC', await signingKey(password), encoder.encode(payload));
+  return toHex(new Uint8Array(sig));
 }
 
 /** Create a session token valid for SESSION_HOURS from now. */
 export async function createSessionToken(password: string): Promise<string> {
   const expiresAt = Date.now() + SESSION_HOURS * 60 * 60 * 1000;
-  const sig = await signPayload(String(expiresAt), password);
-  return `${expiresAt}.${sig}`;
+  const id = toHex(crypto.getRandomValues(new Uint8Array(12)));
+  const payload = `${expiresAt}.${id}`;
+  return `${payload}.${await signPayload(payload, password)}`;
 }
 
-/** Verify a token: intact signature and not expired. */
+/** Tokens signed out on this instance, until they would have expired anyway. */
+const revoked = new Map<string, number>();
+
+export function revokeSessionToken(token: string | undefined): void {
+  const [expires, id] = token?.split('.') ?? [];
+  const expiresAt = Number(expires);
+  if (!id || !Number.isFinite(expiresAt) || expiresAt < Date.now()) return;
+  for (const [key, until] of revoked) if (until < Date.now()) revoked.delete(key);
+  if (revoked.size < 1000) revoked.set(id, Math.min(expiresAt, Date.now() + SESSION_HOURS * 3_600_000));
+}
+
+/** Verify a token: intact signature, not expired and not signed out. */
 export async function verifySessionToken(
   token: string | undefined,
   password: string | undefined,
 ): Promise<boolean> {
-  if (!token || !password) return false;
-  const dot = token.indexOf('.');
-  if (dot <= 0) return false;
-  const expiresAt = Number(token.slice(0, dot));
-  const sig = token.slice(dot + 1);
-  if (!Number.isFinite(expiresAt) || expiresAt < Date.now()) return false;
-  const expected = await signPayload(String(expiresAt), password);
-  return timingSafeEqualStr(sig, expected);
+  if (!token || !password || token.length > 200) return false;
+  const parts = token.split('.');
+  if (parts.length !== 3) return false;
+  const [expires, id, sig] = parts;
+  const expiresAt = Number(expires);
+  if (!/^\d{13}$/.test(expires) || expiresAt < Date.now()) return false;
+  // Ours never outlive SESSION_HOURS; a later date is not one of ours.
+  if (expiresAt > Date.now() + SESSION_HOURS * 3_600_000 + 60_000) return false;
+  const expected = await signPayload(`${expires}.${id}`, password);
+  return timingSafeEqualStr(sig, expected) && !revoked.has(id);
 }

@@ -25,7 +25,14 @@ export interface AdminConfig {
     aiConfigured: boolean;
     siteUrl: string;
     siteUrlFromEnv: boolean;
-    adminPasswordLength: number;
+    /** Shorter than a public deployment accepts. */
+    adminPasswordWeak: boolean;
+    /** Stripe can tell the store an order was paid. */
+    stripeWebhookConfigured: boolean;
+    /** The store can write to its customers. */
+    customerMailConfigured: boolean;
+    /** Posts to your webhook are signed. */
+    webhookSigned: boolean;
     /** True when contact/newsletter submissions reach an inbox or webhook. */
     notificationsConfigured: boolean;
     /** Which of those channels are live — e.g. ['email'] or ['email','webhook']. */
@@ -57,7 +64,8 @@ export function useAdminConfig() {
     try {
       const res = await fetch('/api/admin/config', { cache: 'no-store' });
       if (res.status === 401) {
-        window.location.href = '/admin/login';
+        // A full load on purpose: it drops everything the studio had in memory.
+        window.location.replace('/admin/login');
         return;
       }
       if (!res.ok) throw new Error(String(res.status));

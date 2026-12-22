@@ -1,3 +1,5 @@
+import { siteConfig } from '@/config/site';
+
 /* Editorial + policy page content. Extend or replace freely. */
 
 export interface ContentSection {
@@ -21,16 +23,16 @@ export const contentPages: ContentPage[] = [
   {
     slug: 'about',
     title: 'Our Story',
-    eyebrow: 'About AURA',
+    eyebrow: `About ${siteConfig.name}`,
     intro:
-      'We started AURA with a simple belief: that the things we live with every day should be beautiful, honest and built to last.',
+      `We started ${siteConfig.name} with a simple belief: that the things we live with every day should be beautiful, honest and built to last.`,
     seed: 'page-about',
     layout: 'editorial',
     sections: [
       {
         heading: 'How it began',
         paragraphs: [
-          'AURA was founded in a small studio with a big frustration — that so much of what we buy is designed to be replaced, not treasured. We wanted to make the opposite: considered pieces, made well, priced fairly, and meant to be kept.',
+          `${siteConfig.name} was founded in a small studio with a big frustration — that so much of what we buy is designed to be replaced, not treasured. We wanted to make the opposite: considered pieces, made well, priced fairly, and meant to be kept.`,
           'What began as a handful of knitwear styles has grown into a full collection spanning apparel, home and accessories — but our approach hasn’t changed.',
         ],
       },
@@ -67,9 +69,9 @@ export const contentPages: ContentPage[] = [
         ],
       },
       {
-        heading: 'Carbon-neutral shipping',
+        heading: 'Packaging and shipping',
         paragraphs: [
-          'All deliveries are carbon-neutral, offset through verified reforestation and renewable-energy projects. Our packaging is plastic-free and fully recyclable.',
+          'Our packaging is plastic-free and fully recyclable, and we combine items into one parcel whenever we can.',
         ],
       },
       {
@@ -103,7 +105,7 @@ export const contentPages: ContentPage[] = [
       },
       {
         heading: 'Where we ship',
-        paragraphs: ['We ship to over 60 countries worldwide. All shipping is carbon-neutral at no extra cost to you.'],
+        paragraphs: ['We ship to over 60 countries worldwide. The checkout only offers the countries we deliver to.'],
       },
     ],
   },
@@ -121,7 +123,7 @@ export const contentPages: ContentPage[] = [
       },
       {
         heading: 'How to start a return',
-        paragraphs: ['Head to your account, open the order, and select “Return or exchange”. Follow the steps and drop your parcel at any carrier point.'],
+        paragraphs: ['Write to us with your order number, or use the withdrawal form in the footer. We’ll reply with a label and the nearest drop-off point.'],
         bullets: [
           'Refunds are issued to your original payment method within 5–7 business days of us receiving the item.',
           'Exchanges reserve your new size or colour immediately so it doesn’t sell out.',

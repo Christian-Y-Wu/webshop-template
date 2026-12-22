@@ -4,12 +4,20 @@ import { products } from '@/lib/data/products';
 import { collections } from '@/lib/data/collections';
 import { blogPosts } from '@/lib/data/blog';
 import { contentPages } from '@/lib/data/pages';
+import { siteConfig } from '@/config/site';
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const base = siteUrl;
   const now = new Date();
 
-  const staticRoutes = ['', '/collections', '/blog', '/pages/contact', '/pages/faq'].map((path) => ({
+  const staticRoutes = [
+    '',
+    '/collections',
+    '/blog',
+    '/pages/contact',
+    '/pages/faq',
+    ...(siteConfig.features.withdrawalForm ? ['/pages/withdraw'] : []),
+  ].map((path) => ({
     url: `${base}${path}`,
     lastModified: now,
     changeFrequency: 'weekly' as const,

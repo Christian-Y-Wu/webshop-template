@@ -2,7 +2,7 @@
 
 ![Screenshot of the AURA storefront](docs/screenshot.jpg)
 
-A complete, production-ready storefront template built with **Next.js 14 (App Router)**, **TypeScript** and **Tailwind CSS**. It looks and feels like a premium commercial Shopify theme (think *Prestige / Impulse / Shrine*) and is engineered to be **re-skinned for a new store in minutes** — change a few config and data files, and you have a brand-new shop.
+A complete, production-ready storefront template built with **Next.js 16 (App Router)**, **TypeScript** and **Tailwind CSS**. It looks and feels like a premium commercial Shopify theme (think *Prestige / Impulse / Shrine*) and is engineered to be **re-skinned for a new store in minutes** — change a few config and data files, and you have a brand-new shop.
 
 Niche-agnostic by design: fashion, beauty, electronics, home, fitness, supplements, pets, food, or digital goods.
 
@@ -59,10 +59,19 @@ outgrow the template; you just add products and change one line.
 - **Light & dark mode** — flash-free, system-aware, persisted per visitor; the store picks the default and can hide the toggle.
 - **Fully designed pages** — homepage, product, collection, cart, checkout, search, account, blog, policies, contact, 404.
 - **Working account flow** — register/sign-in/sign-out demo with a personalised dashboard (clearly labeled, per-browser, no passwords stored) and a one-file seam to plug in Auth.js/Clerk/Shopify accounts.
-- **Security-hardened** — rate-limited constant-time admin login, signed HttpOnly sessions, CSRF checks, strict security headers, validated checkout input. See [SECURITY.md](SECURITY.md).
+- **Security-hardened** — every price looked up on the server, a Content-Security-Policy on every page (with a per-request nonce in the studio), rate-limited constant-time admin login, signed sessions that end at sign-out, signed webhooks, CSRF checks, and tests that call the API the way an attacker would. See [SECURITY.md](SECURITY.md).
 - **Config-driven** — brand, currencies, languages, announcements, feature flags all live in [`src/config`](src/config); your overrides live in one portable JSON file.
 - **Zero image assets required** — a deterministic placeholder system ([`MediaImage`](src/components/ui/media-image.tsx)) makes a fresh install look complete. Five art styles (studio, duotone from your accent, mesh, linen, mono), optional film grain and brand monogram, product framing and hover treatment — all set in the studio. Drop in real photos any time.
-- **Commerce state** — cart, wishlist, compare, recently-viewed, save-for-later, currency & locale — all persisted to `localStorage`.
+- **Commerce state** — cart, wishlist, compare, recently-viewed, save-for-later, currency & locale — kept in `localStorage`, in step between tabs, and brought up to date with today's prices and stock when a visitor comes back.
+- **Shareable carts and wishlists** — `/cart?items=…` opens a ready-filled cart, for a newsletter button or an answer to a customer. Nothing is added before they say yes.
+- **Shipping by country** — zones with their own rates, free-shipping limits and delivery times, plus pickup and digital products. Checkout only offers the countries you ship to.
+- **Tax the way you sell** — added on top, or already inside your prices with "of which VAT" on the total, as consumer law in the EU and UK requires.
+- **Discount rules** — percent, fixed amount or free shipping, with dates, a minimum spend or one collection.
+- **EU withdrawal form** — `/pages/withdraw`, required of shops selling online to EU consumers since 19 June 2026. Sends you the request and the customer a dated receipt.
+- **Back-in-stock requests, reviews you moderate, product comparison** — each switched on or off under Features.
+- **Spreadsheet import and export** — edit the catalogue in Excel or Google Sheets and bring it back; wrong rows are named, not guessed at.
+- **History** — every save in the studio keeps the version before it, one click from being restored.
+- **Feeds** — `/feeds/products.xml` for Google Merchant Center, Meta and Pinterest, `/blog/feed.xml` for readers, `/llms.txt` for shopping assistants, `/.well-known/security.txt` for people who find a hole.
 - **Real checkout** — hosted checkout with the provider of your choice, working discount codes re-validated server-side, totals recomputed on the server before anything is charged, and an honest demo mode when nothing is configured yet (see [Taking payments](#-taking-payments)).
 - **Forms that actually deliver** — the contact form and every newsletter sign-up post to real API routes and arrive by email (Resend) or a JSON webhook (Zapier, Slack, a spreadsheet, your CRM). Rate-limited, honeypot-protected, same-origin checked. See [Receiving customer messages](#-receiving-customer-messages).
 - **Analytics with consent built in** — Plausible, GA4 or Umami, chosen in the studio, plus the standard ecommerce funnel (`view_item` → `add_to_cart` → `begin_checkout` → `purchase`, and search terms). Nothing loads until the visitor agrees.
@@ -87,7 +96,7 @@ npm run build    # production build
 npm run start    # serve the production build
 ```
 
-Requires Node 18.18+ (tested on Node 24).
+Requires Node 20.9 or later.
 
 `npm run setup` is the fastest path from "cloned the repo" to a branded,
 running store — it asks a few questions, writes the answers into the config
@@ -112,8 +121,9 @@ configured — no code, no hunting through files.
 | Page | Covers |
 | --- | --- |
 | **Setup wizard** | The five-minute path: store type → brand → design → payments → assistant. Writes the same config file as the studio, so you can leave for the full form at any point. Only shown as a prompt until you finish it once. |
-| **Store settings** | Everything, in one searchable form: brand & identity, contact, store mode + featured product, design (8 themes × 4 font pairings × accent × corner style), **imagery** (5 placeholder art styles, grain, monogram, product framing, hover), announcements & countdown, homepage composer (14 section toggles + hero copy), founder story & timeline, newsletter copy, **16 feature flags** grouped by intent, **payments & checkout** (provider, keys status, shipping, tax, express), **AI assistant** (model, greeting, suggested questions, private knowledge, hand-off), discount codes, currencies & languages, social links, trust numbers, payment badges, analytics & consent, SEO/domain, demo-catalogue visibility. One Save button, or ⌘/Ctrl+S from anywhere. |
-| **Products** | Add, edit, duplicate and delete products (title, price, images, colours, sizes, collections, stock, flags). Demo products can be duplicated as starting points. |
+| **Store settings** | Everything, in one searchable form: brand & identity, contact, store mode + featured product, design (8 themes × 4 font pairings × accent × corner style), **imagery** (5 placeholder art styles, grain, monogram, product framing, hover), announcements & countdown, homepage composer (14 section toggles + hero copy), founder story & timeline, newsletter copy, **feature flags** grouped by intent, **payments & checkout** (provider, keys status, shipping, tax, express), **AI assistant** (model, greeting, suggested questions, private knowledge, hand-off), discount codes, currencies & languages, social links, trust numbers, payment badges, analytics & consent, SEO/domain, demo-catalogue visibility. One Save button, or ⌘/Ctrl+S from anywhere. |
+| **Products** | Add, edit, duplicate and delete products (title, price, images, colours, sizes, collections, stock, flags). Demo products can be duplicated as starting points. Export to CSV, edit in a spreadsheet, import again. |
+| **History** | The last 40 versions of your settings and products, on your own computer, each one click from being restored. |
 | **Launch checklist** | Live launch progress — most items tick themselves as the config changes, including which payment keys are still missing and whether the assistant is grounded in real content. |
 
 Finding things in a form this size is the job of the toolbar at the top: type
@@ -125,7 +135,9 @@ How it works (and why it's safe):
 
 - Enabled only when `ADMIN_PASSWORD` is set (`npm run setup` generates one).
   Login is rate-limited with constant-time comparison; sessions are signed
-  HttpOnly cookies verified by middleware on every request.
+  HttpOnly cookies, checked on every request in `src/proxy.ts` and again in
+  every API route. A deployed store only opens the studio with a password of
+  12 characters or more.
 - Saving writes two plain JSON files — [`src/config/store-settings.json`](src/config/store-settings.json)
   and [`src/lib/data/custom-products.json`](src/lib/data/custom-products.json) —
   which hot-reload the dev server instantly (keep the storefront open in a
@@ -234,7 +246,9 @@ Add a `src` to any image and the placeholder is replaced by an optimized `next/i
 images: [{ seed: 'aria-1', alt: 'Aria sweater', src: 'https://…/aria.jpg' }]
 ```
 
-Add the image host to `remotePatterns` in [`next.config.mjs`](next.config.mjs).
+That's all. [`next.config.ts`](next.config.ts) reads the hosts from your
+catalogue; restart the dev server after adding a new one to have those photos
+resized for phones. A photo that stops loading falls back to the placeholder.
 
 ### Keep content cross-references honest
 
@@ -262,7 +276,10 @@ src/
 │  ├─ blog/                 # Index + [slug]
 │  ├─ pages/                # About, contact, FAQ, policies…
 │  ├─ account/              # Login, register, dashboard, orders…
-│  ├─ cart / checkout / search
+│  ├─ admin/                # The studio
+│  ├─ api/                  # Checkout, webhooks, forms, chat, admin
+│  ├─ feeds/                # Product feed for Google, Meta, Pinterest
+│  ├─ cart / checkout / compare / search / wishlist
 │  ├─ sitemap.ts robots.ts manifest.ts opengraph-image.tsx
 │  └─ error.tsx not-found.tsx loading.tsx
 ├─ components/
@@ -277,6 +294,8 @@ src/
 └─ lib/
    ├─ data/                 # Catalogue & content (swap these)
    ├─ i18n/                 # Translation dictionaries
+   ├─ order/ payments/      # Pricing a cart, taking the money, sending the order
+   ├─ security/ admin/      # Requests, links, CSP, sessions
    ├─ seo.ts types.ts utils.ts
 ```
 
@@ -310,12 +329,24 @@ Adding a provider is one entry in `PAYMENT_PROVIDER_CATALOG` (the studio picks
 it up automatically, env-var status included) plus one function. Nothing else
 in the app changes.
 
-Two things are never trusted from the browser: **the totals** (shipping, tax
-and the discount are recomputed server-side by
-[`computeTotals`](src/lib/order-totals.ts) before anything is charged) and
-**the discount code** (re-validated against the configured codes). Charges
-always use `siteConfig.defaultCurrency` — the multi-currency switcher
+The browser says *which* products, in which size, how many, and where to send
+them. Everything about money is looked up or worked out on the server
+([`priceCart`](src/lib/order/price-cart.ts),
+[`computeTotals`](src/lib/order-totals.ts)). If the answer differs from the
+total the buyer was shown, nobody is charged: they see the new total first.
+Charges always use `siteConfig.defaultCurrency` — the currency switcher
 elsewhere is illustrative and never moves real money.
+
+**Tell the store when you've been paid.** With Stripe, add a webhook to
+`https://your-store.com/api/webhooks/stripe` for `checkout.session.completed`
+and `checkout.session.async_payment_succeeded`, and put its signing
+secret in `STRIPE_WEBHOOK_SECRET`. The order then reaches your inbox even when
+the buyer closes the tab. Mollie needs no setup, and PayPal is captured when
+the buyer returns.
+
+**Buyers get a confirmation** in the language they shopped in, once
+`RESEND_API_KEY` is set and `CONTACT_FROM_EMAIL` is an address on a domain you
+have verified at Resend.
 
 PayPal note: approving an order doesn't take the money, capturing it does.
 [`/api/checkout/return`](src/app/api/checkout/return/route.ts) captures on the
@@ -330,8 +361,8 @@ catalogue, the policy pages, the FAQ, plus any private notes you add in the
 studio. Assembled in [`src/lib/ai/store-context.ts`](src/lib/ai/store-context.ts),
 answered by [`/api/chat`](src/app/api/chat/route.ts).
 
-- **With `ANTHROPIC_API_KEY`** it answers with Claude (pick Opus 5, Sonnet 5 or
-  Haiku 4.5 in the studio). The key is server-side only and never reaches the
+- **With `ANTHROPIC_API_KEY`** it answers with Claude (pick the model in the
+  studio; the default, Opus 5.6, needs 30-day data retention at Anthropic). The key is server-side only and never reaches the
   browser; the system prompt is cached so follow-up messages cost a fraction of
   the first.
 - **Without a key** the same widget still works, matching questions against
@@ -376,8 +407,14 @@ Discord, a Google Sheet, your CRM.
 
 ```bash
 NOTIFY_WEBHOOK_URL=https://hooks.zapier.com/…
-# NOTIFY_WEBHOOK_SECRET=…   # sent as X-Webhook-Secret so you can verify it
+# NOTIFY_WEBHOOK_SECRET=…   # signs every post
 ```
+
+With a secret set, each post carries `X-Webhook-Signature: t=<seconds>,v1=<hex>`.
+To check it, compute HMAC-SHA256 of `<t>.<raw body>` with the secret, compare
+it with `v1`, and refuse anything older than five minutes. The secret itself is
+never sent. (Coming from version 1, where it was? Set
+`NOTIFY_WEBHOOK_PLAIN_SECRET=1` until your receiver checks the signature.)
 
 The payload carries both `fields` (labelled and ordered, for humans) and
 `data` (a flat object, for mapping onto spreadsheet columns), plus a `text`
@@ -435,7 +472,7 @@ proxy the script through your own domain so ad-blockers don't drop it.
 Product data is still static (this is a **frontend template**) — to go live with a real catalogue:
 
 - Replace the functions in [`src/lib/data/products.ts`](src/lib/data/products.ts) / `collections.ts` with fetches to **Shopify Storefront API**, Medusa, Swell, BigCommerce, etc.
-- Extend [`src/app/api/checkout/route.ts`](src/app/api/checkout/route.ts) to price line items from that backend instead of trusting the client cart.
+- Point [`src/lib/order/price-cart.ts`](src/lib/order/price-cart.ts) at the same source, so checkout prices and stock come from there too.
 - Swap the demo customer auth in [`src/components/providers/auth-provider.tsx`](src/components/providers/auth-provider.tsx) for Auth.js, Clerk, Supabase Auth or your platform's customer accounts — the account UI already consumes its `user / login / register / logout` interface.
 - Push newsletter sign-ups into your ESP (Klaviyo, Mailchimp…) by adding a channel to [`src/lib/notify.ts`](src/lib/notify.ts) — or just point `NOTIFY_WEBHOOK_URL` at an automation that does it. See [Receiving customer messages](#-receiving-customer-messages).
 
@@ -447,14 +484,15 @@ The `CartLine` / `Product` types in [`src/lib/types.ts`](src/lib/types.ts) are t
 
 ```bash
 npm run validate  # content cross-reference checks (also runs before dev/build)
-npm test          # Vitest + React Testing Library smoke tests
+npm test          # Vitest: money, API routes, security, import, translations
+npm run check     # everything above plus types and lint
 ```
 
 ---
 
 ## 🛠 Tech
 
-Next.js 14 · React 18 · TypeScript · Tailwind CSS 3 · Framer Motion · lucide-react ·
+Next.js 16 · React 19 · TypeScript · Tailwind CSS 3 · Framer Motion · lucide-react ·
 Embla Carousel · Fuse.js (search) · Stripe · Inter + Fraunces + Space Grotesk + Playfair (`next/font`) ·
 Vitest + React Testing Library · `tsx` + `prompts` (setup/validation scripts).
 
@@ -464,7 +502,7 @@ Vitest + React Testing Library · `tsx` + `prompts` (setup/validation scripts).
 
 - [docs/SETUP-GUIDE.md](docs/SETUP-GUIDE.md) — clone → configure → deploy, step by step, plus how to reuse the template for your next store.
 - [docs/LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md) — printable go-live checklist (the live version is `/admin/launch`).
-- [SECURITY.md](SECURITY.md) — the security model, what's hardened, and the two documented limitations to fix before scaling.
+- [SECURITY.md](SECURITY.md) — the security model, what's hardened, and what is left for you.
 
 ---
 

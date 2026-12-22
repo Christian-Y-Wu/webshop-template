@@ -661,6 +661,8 @@ const demoProducts: Product[] = [
       { seed: 'giftcard-2', alt: 'AURA gift card envelope' },
     ],
     sizes: ['$25', '$50', '$100', '$150', '$250'],
+    sizePrices: { $25: 25, $50: 50, $100: 100, $150: 150, $250: 250 },
+    digital: true,
     collections: ['all'],
     brand: 'AURA',
     tags: ['gift card', 'gift'],
@@ -674,8 +676,16 @@ const demoProducts: Product[] = [
 
 /* ---- Lookup helpers ------------------------------------------------------ */
 
+/** A product with its own reviews is rated by them, not by a typed-in number. */
+function withRating(product: Product): Product {
+  const { reviews } = product;
+  if (!reviews?.length) return { ...product, rating: product.rating ?? { rating: 0, count: 0 } };
+  const average = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
+  return { ...product, rating: { rating: Math.round(average * 10) / 10, count: reviews.length } };
+}
+
 /** Products managed from the Admin Studio (custom-products.json). */
-export const customProducts = customProductsJson as unknown as Product[];
+export const customProducts = (customProductsJson as unknown as Product[]).map(withRating);
 
 /** The built-in demo catalogue (used by the Admin Studio product manager). */
 export const demoCatalog = demoProducts;
@@ -698,6 +708,19 @@ export function getProduct(slug: string) {
 
 export function getProductById(id: string) {
   return productMapById.get(id);
+}
+
+/** What this product costs in this size. */
+export function priceFor(product: Pick<Product, 'price' | 'sizePrices'>, size?: string): number {
+  const special = size !== undefined && product.sizePrices && Object.hasOwn(product.sizePrices, size);
+  return special ? product.sizePrices![size!] : product.price;
+}
+
+/** The cheapest size, and whether other sizes cost more ("From $25"). */
+export function startingPrice(product: Product): { price: number; varies: boolean } {
+  const prices = product.sizes?.length ? product.sizes.map((s) => priceFor(product, s)) : [product.price];
+  const price = Math.min(...prices);
+  return { price, varies: prices.some((p) => p !== price) };
 }
 
 export function getProductsByCollection(handle: string) {

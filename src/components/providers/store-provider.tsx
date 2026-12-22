@@ -3,12 +3,17 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { siteConfig, type CurrencyConfig } from '@/config/site';
 import { analytics } from '@/lib/analytics';
-import { translate, type TranslationKey } from '@/lib/i18n/dictionaries';
+import { lineId, MAX_PER_LINE, reconcile, roomFor } from '@/lib/cart';
+import { priceFor, productMapById } from '@/lib/data/products';
+import { translate, type TranslationKey, type TranslationValues } from '@/lib/i18n/dictionaries';
+import { computeTotals, type OrderTotals, type TotalsInput } from '@/lib/order-totals';
 import type { CartLine, Product } from '@/lib/types';
 
 /* ==========================================================================
    Store provider — cart, wishlist, compare, recently-viewed, currency & locale.
-   Persists to localStorage and rehydrates on mount.
+   Persists to localStorage, rehydrates on mount and follows changes made in
+   another tab. A stored cart is brought up to date with the catalogue first
+   (src/lib/cart.ts), so the cart never shows a price checkout won't honour.
    ========================================================================== */
 
 type AddLineInput = {
@@ -24,8 +29,21 @@ interface StoreContextValue {
   // Cart
   lines: CartLine[];
   cartCount: number;
+  /** Items plus gift wrapping, before discounts, shipping and tax. */
   subtotal: number;
-  addLine: (input: AddLineInput) => void;
+  /** The whole sum for this cart, with the code the shopper entered. */
+  totals: OrderTotals;
+  /** The lines as `computeTotals` wants them, collections included. */
+  pricedLines: TotalsInput[];
+  /** One code for the drawer, the cart page and checkout alike. */
+  discountCode: string;
+  setDiscountCode: (code: string) => void;
+  /** True when a saved cart had to be changed: a new price, or sold out. */
+  cartRefreshed: boolean;
+  /** Adds up to what is in stock, and returns how many that was. */
+  addLine: (input: AddLineInput) => number;
+  /** How many this line can hold at most, given the stock. */
+  maxQuantity: (id: string) => number;
   updateQuantity: (id: string, quantity: number) => void;
   removeLine: (id: string) => void;
   toggleGiftWrap: (id: string, value: boolean) => void;
@@ -50,7 +68,7 @@ interface StoreContextValue {
   setCurrencyCode: (code: string) => void;
   locale: string;
   setLocale: (code: string) => void;
-  t: (key: TranslationKey) => string;
+  t: (key: TranslationKey, values?: TranslationValues) => string;
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -61,23 +79,58 @@ const KEYS = {
   compare: 'aura:compare',
   recent: 'aura:recent',
   saved: 'aura:saved',
+  code: 'aura:code',
   currency: 'aura:currency',
   locale: 'aura:locale',
 };
 
-function read<T>(key: string, fallback: T): T {
-  if (typeof window === 'undefined') return fallback;
+function read(key: string): unknown {
   try {
     const raw = window.localStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    return raw ? JSON.parse(raw) : undefined;
   } catch {
-    return fallback;
+    return undefined;
   }
 }
 
-function lineId(productId: string, color?: string, size?: string) {
-  return [productId, color ?? '', size ?? ''].join('::');
+function write(key: string, value: unknown) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Private mode or a full disk: the cart still works for this visit.
+  }
 }
+
+/** Ids of products that still exist — a stored list can name old ones. */
+function readIds(key: string): string[] {
+  const value = read(key);
+  if (!Array.isArray(value)) return [];
+  return value.filter((id): id is string => typeof id === 'string' && productMapById.has(id));
+}
+
+function readCurrency(): string {
+  const code = read(KEYS.currency);
+  return siteConfig.currencies.find((c) => c.code === code)?.code ?? siteConfig.defaultCurrency;
+}
+
+function readLocale(): string {
+  const code = read(KEYS.locale);
+  return siteConfig.languages.find((l) => l.code === code)?.code ?? siteConfig.defaultLanguage;
+}
+
+function readCode(): string {
+  const code = read(KEYS.code);
+  return typeof code === 'string' ? code.slice(0, 60) : '';
+}
+
+function usePersisted(ready: boolean, key: string, value: unknown) {
+  useEffect(() => {
+    if (ready) write(key, value);
+  }, [ready, key, value]);
+}
+
+/** Four fit side by side on a laptop; more is a spreadsheet. */
+const MAX_COMPARE = 4;
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [hydrated, setHydrated] = useState(false);
@@ -86,19 +139,41 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [compare, setCompare] = useState<string[]>([]);
   const [recentlyViewed, setRecentlyViewed] = useState<string[]>([]);
   const [savedForLater, setSavedForLater] = useState<CartLine[]>([]);
+  const [discountCode, setDiscountCode] = useState('');
+  const [cartRefreshed, setCartRefreshed] = useState(false);
   const [currencyCode, setCurrencyCode] = useState<string>(siteConfig.defaultCurrency);
   const [locale, setLocale] = useState<string>(siteConfig.defaultLanguage);
 
   // Rehydrate once on mount
   useEffect(() => {
-    setLines(read(KEYS.cart, []));
-    setWishlist(read(KEYS.wishlist, []));
-    setCompare(read(KEYS.compare, []));
-    setRecentlyViewed(read(KEYS.recent, []));
-    setSavedForLater(read(KEYS.saved, []));
-    setCurrencyCode(read(KEYS.currency, siteConfig.defaultCurrency));
-    setLocale(read(KEYS.locale, siteConfig.defaultLanguage));
+    const cart = reconcile(read(KEYS.cart));
+    setLines(cart.lines);
+    setCartRefreshed(cart.changed);
+    setWishlist(readIds(KEYS.wishlist));
+    setCompare(readIds(KEYS.compare).slice(0, MAX_COMPARE));
+    setRecentlyViewed(readIds(KEYS.recent));
+    setSavedForLater(reconcile(read(KEYS.saved)).lines);
+    setDiscountCode(readCode());
+    setCurrencyCode(readCurrency());
+    setLocale(readLocale());
     setHydrated(true);
+  }, []);
+
+  // The same store open in two tabs: take over what the other one saved.
+  // `storage` only fires in the OTHER tabs, and only when a value changed, so
+  // writing it back below doesn't bounce.
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === KEYS.cart || e.key === null) setLines(reconcile(read(KEYS.cart)).lines);
+      if (e.key === KEYS.saved || e.key === null) setSavedForLater(reconcile(read(KEYS.saved)).lines);
+      if (e.key === KEYS.wishlist || e.key === null) setWishlist(readIds(KEYS.wishlist));
+      if (e.key === KEYS.compare || e.key === null) setCompare(readIds(KEYS.compare));
+      if (e.key === KEYS.code || e.key === null) setDiscountCode(readCode());
+      if (e.key === KEYS.currency) setCurrencyCode(readCurrency());
+      if (e.key === KEYS.locale) setLocale(readLocale());
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   // Persist. Gated on the `hydrated` *state* (not a ref) so these can't fire
@@ -107,27 +182,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // render's stale `lines` etc., overwriting localStorage with empty data
   // before the real values ever get applied (most visible with React
   // StrictMode's dev-mode double-invoked effects).
-  useEffect(() => {
-    if (hydrated) window.localStorage.setItem(KEYS.cart, JSON.stringify(lines));
-  }, [hydrated, lines]);
-  useEffect(() => {
-    if (hydrated) window.localStorage.setItem(KEYS.wishlist, JSON.stringify(wishlist));
-  }, [hydrated, wishlist]);
-  useEffect(() => {
-    if (hydrated) window.localStorage.setItem(KEYS.compare, JSON.stringify(compare));
-  }, [hydrated, compare]);
-  useEffect(() => {
-    if (hydrated) window.localStorage.setItem(KEYS.recent, JSON.stringify(recentlyViewed));
-  }, [hydrated, recentlyViewed]);
-  useEffect(() => {
-    if (hydrated) window.localStorage.setItem(KEYS.saved, JSON.stringify(savedForLater));
-  }, [hydrated, savedForLater]);
-  useEffect(() => {
-    if (hydrated) window.localStorage.setItem(KEYS.currency, JSON.stringify(currencyCode));
-  }, [hydrated, currencyCode]);
-  useEffect(() => {
-    if (hydrated) window.localStorage.setItem(KEYS.locale, JSON.stringify(locale));
-  }, [hydrated, locale]);
+  usePersisted(hydrated, KEYS.cart, lines);
+  usePersisted(hydrated, KEYS.wishlist, wishlist);
+  usePersisted(hydrated, KEYS.compare, compare);
+  usePersisted(hydrated, KEYS.recent, recentlyViewed);
+  usePersisted(hydrated, KEYS.saved, savedForLater);
+  usePersisted(hydrated, KEYS.code, discountCode);
+  usePersisted(hydrated, KEYS.currency, currencyCode);
+  usePersisted(hydrated, KEYS.locale, locale);
 
   // Keep <html lang> (and text direction, for RTL locales) in sync with the
   // visitor's language choice — screen readers and search engines read it.
@@ -138,38 +200,56 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.dir = lang?.dir ?? 'ltr';
   }, [hydrated, locale]);
 
-  const addLine = (input: AddLineInput) => {
-    const { product, color, size, quantity = 1, giftWrap = false } = input;
+  const addLine = (input: AddLineInput): number => {
+    const { product, size, giftWrap = false } = input;
+    const color = input.color ?? product.colors?.[0]?.name;
     const id = lineId(product.id, color, size);
+    const wanted = Math.max(1, Math.floor(input.quantity ?? 1));
+    const added = Math.min(wanted, roomFor(lines, product.id));
+    if (added <= 0) return 0;
+    const price = priceFor(product, size);
     // The cart is the one place that sees every add, from the product page,
     // quick view, rails and bundles alike — so the funnel event belongs here
     // rather than repeated in each of those components.
-    analytics.addToCart(product, quantity);
+    analytics.addToCart({ ...product, price }, added);
     setLines((prev) => {
-      const existing = prev.find((l) => l.id === id);
-      if (existing) {
-        return prev.map((l) => (l.id === id ? { ...l, quantity: l.quantity + quantity } : l));
+      // Counted again on the current list: two adds can land in one render.
+      const quantity = Math.min(wanted, roomFor(prev, product.id));
+      if (quantity <= 0) return prev;
+      if (prev.some((l) => l.id === id)) {
+        return prev.map((l) => (l.id === id ? { ...l, price, quantity: l.quantity + quantity } : l));
       }
       const newLine: CartLine = {
         id,
         productId: product.id,
         title: product.title,
         slug: product.slug,
-        price: product.price,
+        price,
         compareAtPrice: product.compareAtPrice,
         image: product.images[0],
-        color: color ?? product.colors?.[0]?.name,
+        color,
         size,
         quantity,
-        giftWrap,
+        giftWrap: giftWrap && !product.digital,
+        digital: product.digital,
       };
       return [newLine, ...prev];
     });
+    return added;
+  };
+
+  const maxQuantity = (id: string) => {
+    const line = lines.find((l) => l.id === id);
+    return line ? roomFor(lines, line.productId, id) : MAX_PER_LINE;
   };
 
   const updateQuantity = (id: string, quantity: number) => {
     if (quantity <= 0) return removeLine(id);
-    setLines((prev) => prev.map((l) => (l.id === id ? { ...l, quantity } : l)));
+    setLines((prev) =>
+      prev.map((l) =>
+        l.id === id ? { ...l, quantity: Math.max(1, Math.min(quantity, roomFor(prev, l.productId, id))) } : l,
+      ),
+    );
   };
 
   const removeLine = (id: string) => {
@@ -188,9 +268,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleGiftWrap = (id: string, value: boolean) =>
-    setLines((prev) => prev.map((l) => (l.id === id ? { ...l, giftWrap: value } : l)));
+    setLines((prev) => prev.map((l) => (l.id === id && !l.digital ? { ...l, giftWrap: value } : l)));
 
-  const clearCart = () => setLines([]);
+  const clearCart = () => {
+    setLines([]);
+    // A code belongs to the order it was used on.
+    setDiscountCode('');
+    setCartRefreshed(false);
+  };
 
   const toggleFrom = (setter: React.Dispatch<React.SetStateAction<string[]>>) => (id: string) =>
     setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev]));
@@ -199,19 +284,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setRecentlyViewed((prev) => [id, ...prev.filter((x) => x !== id)].slice(0, 12));
 
   const saveForLater = (id: string) => {
-    setLines((prev) => {
-      const line = prev.find((l) => l.id === id);
-      if (line) setSavedForLater((s) => (s.some((x) => x.id === id) ? s : [line, ...s]));
-      return prev.filter((l) => l.id !== id);
-    });
+    const line = lines.find((l) => l.id === id);
+    if (!line) return;
+    setSavedForLater((prev) => [line, ...prev.filter((l) => l.id !== id)]);
+    setLines((prev) => prev.filter((l) => l.id !== id));
   };
 
   const moveToCart = (id: string) => {
-    setSavedForLater((prev) => {
-      const line = prev.find((l) => l.id === id);
-      if (line) setLines((c) => (c.some((x) => x.id === id) ? c : [line, ...c]));
-      return prev.filter((l) => l.id !== id);
+    const line = savedForLater.find((l) => l.id === id);
+    if (!line) return;
+    setLines((prev) => {
+      const room = roomFor(prev, line.productId);
+      if (room === 0) return prev;
+      const quantity = Math.min(line.quantity, room);
+      return prev.some((l) => l.id === id)
+        ? prev.map((l) => (l.id === id ? { ...l, quantity: l.quantity + quantity } : l))
+        : [{ ...line, quantity }, ...prev];
     });
+    setSavedForLater((prev) => prev.filter((l) => l.id !== id));
   };
 
   const currency = useMemo(
@@ -220,21 +310,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const cartCount = useMemo(() => lines.reduce((sum, l) => sum + l.quantity, 0), [lines]);
-  const subtotal = useMemo(
-    () =>
-      lines.reduce(
-        (sum, l) => sum + l.price * l.quantity + (l.giftWrap ? siteConfig.giftWrapPrice : 0),
-        0,
-      ),
+  const pricedLines: (CartLine & TotalsInput)[] = useMemo(
+    () => lines.map((l) => ({ ...l, collections: productMapById.get(l.productId)?.collections })),
     [lines],
+  );
+  // Exactly the formula the server runs before charging anything.
+  const totals = useMemo(
+    () =>
+      computeTotals(pricedLines, discountCode || undefined, {
+        method: pricedLines.length > 0 && pricedLines.every((l) => l.digital) ? 'digital' : 'ship',
+      }),
+    [pricedLines, discountCode],
   );
 
   const value: StoreContextValue = {
     hydrated,
     lines,
     cartCount,
-    subtotal,
+    subtotal: totals.subtotal,
+    totals,
+    pricedLines,
+    discountCode,
+    setDiscountCode: (code) => setDiscountCode(code.trim().slice(0, 60)),
+    cartRefreshed,
     addLine,
+    maxQuantity,
     updateQuantity,
     removeLine,
     toggleGiftWrap,
@@ -246,7 +346,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     isCompared: (id) => compare.includes(id),
     toggleCompare: (id) =>
       setCompare((prev) =>
-        prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev].slice(0, 4),
+        prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev].slice(0, MAX_COMPARE),
       ),
     recentlyViewed,
     addRecentlyViewed,
@@ -257,7 +357,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setCurrencyCode,
     locale,
     setLocale,
-    t: (key) => translate(locale, key),
+    t: (key, values) => translate(locale, key, values),
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

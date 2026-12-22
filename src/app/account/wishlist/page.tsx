@@ -1,14 +1,6 @@
-import type { Metadata } from 'next';
-import { buildMetadata } from '@/lib/seo';
-import { AccountShell } from '@/components/account/account-shell';
-import { WishlistContent } from '@/components/account/wishlist-content';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = buildMetadata({ title: 'Wishlist', path: '/account/wishlist', noIndex: true });
-
-export default function WishlistPage() {
-  return (
-    <AccountShell title="Your wishlist" description="Pieces you’ve saved to revisit.">
-      <WishlistContent />
-    </AccountShell>
-  );
+/** The wishlist moved out of the account area: it never needed a login. */
+export default function OldWishlistPage() {
+  redirect('/wishlist');
 }

@@ -9,9 +9,9 @@ export function InstagramGallery() {
   return (
     <section className="container-page mt-20 lg:mt-28">
       <SectionHeader
-        eyebrow="@aura.studio"
+        eyebrow={instagramHandle(siteConfig.social.instagram)}
         title="Join the community"
-        description="Tag #MyAURA to be featured. Real pieces, styled by real people."
+        description="Tag us to be featured. Real pieces, styled by real people."
         cta={{ label: 'Follow us', href: siteConfig.social.instagram }}
       />
       <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
@@ -32,4 +32,10 @@ export function InstagramGallery() {
       </div>
     </section>
   );
+}
+
+/** "https://instagram.com/your.store/" → "@your.store" */
+function instagramHandle(url: string): string {
+  const name = url.match(/instagram\.com\/([\w.]+)/i)?.[1];
+  return name ? `@${name}` : siteConfig.name;
 }

@@ -4,6 +4,7 @@ import { siteConfig } from '@/config/site';
 import { answerFromFaq } from '@/lib/ai/faq-answer';
 import { buildSystemPrompt } from '@/lib/ai/store-context';
 import { CHAT_LIMIT, rateLimit } from '@/lib/rate-limit';
+import { fromStore, readJson } from '@/lib/security/request';
 
 /* ==========================================================================
    POST /api/chat — the storefront assistant.
@@ -26,7 +27,11 @@ export const maxDuration = 30;
 /** Turns of history kept. Enough for context, short enough to stay cheap. */
 const MAX_TURNS = 12;
 const MAX_MESSAGE_CHARS = 1500;
-const MAX_REPLY_TOKENS = 700;
+/**
+ * Includes the model's own thinking, which it does before a short reply too —
+ * so this is a ceiling on the bill, not on the length. The prompt sets length.
+ */
+const MAX_REPLY_TOKENS = 3000;
 
 interface ChatTurn {
   role: 'user' | 'assistant';
@@ -55,6 +60,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'chat_disabled' }, { status: 404 });
   }
 
+  // Another site must not be able to spend this store's AI budget.
+  if (!fromStore(req, { strict: true })) {
+    return NextResponse.json({ error: 'bad_origin' }, { status: 403 });
+  }
+
   const limit = rateLimit(CHAT_LIMIT, req);
   if (!limit.ok) {
     return NextResponse.json(
@@ -63,8 +73,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = await req.json().catch(() => null);
-  const turns = sanitizeTurns(body?.messages);
+  const parsed = await readJson(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const turns = sanitizeTurns(parsed.body.messages);
   if (turns.length === 0) {
     return NextResponse.json({ error: 'empty_message' }, { status: 400 });
   }
@@ -77,7 +88,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const client = new Anthropic({ apiKey });
+    const client = new Anthropic({ apiKey, timeout: 25_000, maxRetries: 1 });
     const response = await client.messages.create({
       model: siteConfig.ai.model,
       max_tokens: MAX_REPLY_TOKENS,
@@ -115,7 +126,7 @@ export async function POST(req: NextRequest) {
   } catch (error) {
     // Never leave the shopper staring at a broken widget: fall back to the
     // FAQ lookup and log the real reason for whoever runs the store.
-    console.error('[chat] Claude request failed:', error);
+    console.error('[chat] Claude request failed:', error instanceof Anthropic.APIError ? `${error.status} ${error.message}` : error);
     const { reply } = answerFromFaq(question);
     return NextResponse.json({ reply, source: 'faq' });
   }

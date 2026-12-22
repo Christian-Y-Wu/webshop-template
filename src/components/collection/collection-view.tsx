@@ -154,6 +154,7 @@ export function CollectionView({ products }: { products: Product[] }) {
       <FilterGroup title="Price">
         <input
           type="range"
+            aria-label="Highest price"
           min={0}
           max={facets.maxPrice}
           value={price}
@@ -254,7 +255,7 @@ export function CollectionView({ products }: { products: Product[] }) {
         <div className="sticky top-24">{Filters}</div>
       </aside>
 
-      <div>
+      <div className="min-w-0">
         {/* Toolbar */}
         <div className="flex items-center justify-between gap-3 border-b border-line pb-4">
           <div className="flex items-center gap-3">
@@ -265,12 +266,13 @@ export function CollectionView({ products }: { products: Product[] }) {
               {loading ? 'Updating…' : `${filtered.length} product${filtered.length === 1 ? '' : 's'}`}
             </p>
           </div>
-          <label className="flex items-center gap-2 text-sm text-ink-muted">
+          <label className="flex min-w-0 items-center gap-2 text-sm text-ink-muted">
             <span className="hidden sm:inline">Sort by</span>
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as typeof sort)}
-              className="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:border-ink focus:outline-none"
+              aria-label="Sort by"
+              className="min-w-0 rounded-lg border border-line bg-surface px-3 py-2 text-base text-ink sm:text-sm focus:border-ink focus:outline-none"
             >
               {SORTS.map((s) => (
                 <option key={s.key} value={s.key}>

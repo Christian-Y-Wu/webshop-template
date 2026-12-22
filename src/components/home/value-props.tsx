@@ -1,10 +1,22 @@
-import { Leaf, PackageCheck, Recycle, ShieldCheck, Truck, Sparkles } from 'lucide-react';
+import { Leaf, PackageCheck, ShieldCheck, Truck } from 'lucide-react';
 import { Reveal } from '@/components/ui/reveal';
+import { siteConfig } from '@/config/site';
+import { quoteShipping } from '@/lib/shipping';
+import { baseCurrency, formatMoney } from '@/lib/utils';
+
+const freeOver = quoteShipping(0).freeOver;
+const days = siteConfig.trust.guaranteeDays;
 
 const props = [
-  { icon: Truck, title: 'Complimentary shipping', body: 'Free, carbon-neutral delivery on every order over $75, worldwide.' },
-  { icon: PackageCheck, title: '30-day easy returns', body: 'Changed your mind? Return anything within 30 days, on us.' },
-  { icon: ShieldCheck, title: 'Secure & protected', body: 'SSL-encrypted checkout and a 2-year quality guarantee.' },
+  {
+    icon: Truck,
+    title: freeOver ? 'Complimentary shipping' : 'Shipped with care',
+    body: freeOver
+      ? `Free delivery on every order over ${formatMoney(freeOver, baseCurrency)}.`
+      : 'Packed by hand and on its way within days.',
+  },
+  { icon: PackageCheck, title: `${days}-day easy returns`, body: `Changed your mind? Return anything within ${days} days, on us.` },
+  { icon: ShieldCheck, title: 'Secure & protected', body: 'Encrypted checkout and a 2-year guarantee.' },
   { icon: Leaf, title: 'Responsibly made', body: 'Traceable materials and partners who share our values.' },
 ];
 

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { paypalAccessToken, paypalApiBase } from '@/lib/payments';
+import { capturePaypal } from '@/lib/payments/paypal';
+import { CHECKOUT_LIMIT, rateLimit } from '@/lib/rate-limit';
+import { publicOrigin } from '@/lib/security/request';
 
 /* ==========================================================================
    GET /api/checkout/return — where PayPal sends the buyer after approval.
@@ -16,40 +18,20 @@ import { paypalAccessToken, paypalApiBase } from '@/lib/payments';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const origin = req.nextUrl.origin;
+  const origin = publicOrigin(req);
   const provider = req.nextUrl.searchParams.get('provider');
   // PayPal appends the order id as `token`.
   const orderId = req.nextUrl.searchParams.get('token');
 
-  if (provider !== 'paypal' || !orderId) {
-    return NextResponse.redirect(`${origin}/checkout`);
-  }
-
-  const accessToken = await paypalAccessToken();
-  if (!accessToken) {
+  if (provider !== 'paypal' || !orderId) return NextResponse.redirect(`${origin}/checkout`);
+  if (!rateLimit({ ...CHECKOUT_LIMIT, name: 'checkout-return' }, req).ok) {
     return NextResponse.redirect(`${origin}/checkout?payment=failed`);
   }
 
-  try {
-    const res = await fetch(`${paypalApiBase()}/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      cache: 'no-store',
-    });
-    const data = (await res.json().catch(() => null)) as { status?: string } | null;
-
-    // 422 with ORDER_ALREADY_CAPTURED happens when a buyer refreshes the
-    // return URL — that's a success from their point of view, not a failure.
-    const captured = res.ok && data?.status === 'COMPLETED';
-    const alreadyDone = res.status === 422 && JSON.stringify(data ?? {}).includes('ORDER_ALREADY_CAPTURED');
-
-    if (!captured && !alreadyDone) {
-      console.error(`[paypal] capture failed for ${orderId}: ${res.status}`);
-      return NextResponse.redirect(`${origin}/checkout?payment=failed`);
-    }
-  } catch {
-    return NextResponse.redirect(`${origin}/checkout?payment=failed`);
-  }
-
-  return NextResponse.redirect(`${origin}/checkout/success?order=${encodeURIComponent(orderId)}`);
+  const state = await capturePaypal(orderId);
+  return NextResponse.redirect(
+    state === 'failed'
+      ? `${origin}/checkout?payment=failed`
+      : `${origin}/checkout/success?provider=paypal&order=${encodeURIComponent(orderId)}`,
+  );
 }

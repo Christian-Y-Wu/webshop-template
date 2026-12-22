@@ -9,7 +9,7 @@ import { ContactForm } from '@/components/contact/contact-form';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Contact Us',
-  description: 'Get in touch with the AURA team — we’re here to help.',
+  description: `Get in touch with ${siteConfig.name} — we’re here to help.`,
   path: '/pages/contact',
 });
 

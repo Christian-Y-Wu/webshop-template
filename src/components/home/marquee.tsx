@@ -1,16 +1,18 @@
 import { Sparkles } from 'lucide-react';
 import { hasSocialProof } from '@/lib/social-proof';
 import { siteConfig } from '@/config/site';
-import { compactNumber } from '@/lib/utils';
+import { quoteShipping } from '@/lib/shipping';
+import { baseCurrency, compactNumber, formatMoney } from '@/lib/utils';
+
+const freeOver = quoteShipping(0).freeOver;
 
 /* Claims that are true of any store running this template. */
 const items = [
-  'Free worldwide shipping over $75',
-  'Carbon-neutral delivery',
-  '30-day easy returns',
+  ...(freeOver ? [`Free shipping over ${formatMoney(freeOver, baseCurrency)}`] : []),
+  `${siteConfig.trust.guaranteeDays}-day easy returns`,
   'Crafted to last',
   'Traceable materials',
-  '2-year quality guarantee',
+  '2-year guarantee',
   'Secure checkout',
 ];
 

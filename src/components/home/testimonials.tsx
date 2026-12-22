@@ -16,12 +16,12 @@ export function Testimonials() {
       <div className="container-page">
         <SectionHeader
           align="center"
-          eyebrow="Loved by thousands"
+          eyebrow="In their words"
           title="Don’t just take our word for it"
           // Drop the "rated X/5 across N reviews" line until the store has them.
           description={
             hasSocialProof
-              ? `Rated ${siteConfig.trust.ratingValue}/5 across ${compactNumber(siteConfig.trust.ratingCount)}+ verified reviews.`
+              ? `Rated ${siteConfig.trust.ratingValue}/5 across ${compactNumber(siteConfig.trust.ratingCount)}+ reviews.`
               : undefined
           }
         />
@@ -46,16 +46,6 @@ export function Testimonials() {
                 </figcaption>
               </figure>
             </Reveal>
-          ))}
-        </div>
-
-        {/* Review platform placeholders */}
-        <div className="mt-12 flex flex-wrap items-center justify-center gap-x-10 gap-y-4 text-ink-muted">
-          {['Trustpilot', 'Google Reviews', 'Judge.me', 'Feefo'].map((p) => (
-            <div key={p} className="flex items-center gap-2 text-sm">
-              <StarRating rating={4.8} size={13} />
-              <span className="font-medium">{p}</span>
-            </div>
           ))}
         </div>
       </div>

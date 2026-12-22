@@ -1,9 +1,10 @@
 /* ==========================================================================
-   PUBLIC FORM HELPERS — shared by /api/contact and /api/newsletter.
+   PUBLIC FORM HELPERS — shared by every public form: contact, newsletter,
+   back-in-stock, withdrawal and checkout.
 
    Anything a stranger can POST to needs the same four things: sane length
    caps, a real-looking email, a spam trap, and a same-origin check. Keeping
-   them here means both routes get all four and can't drift apart.
+   them here means every route gets all four and they can't drift apart.
    ========================================================================== */
 
 /** Field length caps. Long enough for a real message, short enough to be safe. */
@@ -67,6 +68,22 @@ export const HONEYPOT_FIELD = 'company_website';
 export function isBot(body: Record<string, unknown> | null): boolean {
   const trap = body?.[HONEYPOT_FIELD];
   return typeof trap === 'string' && trap.trim().length > 0;
+}
+
+/**
+ * Take the web addresses out of text that will be echoed back to an address a
+ * visitor typed. Without this, a form that sends a confirmation is a free way
+ * to send strangers a link from the store's own domain.
+ */
+export function withoutLinks(value: string): string {
+  return value
+    .replace(/\b(?:https?|ftp):\/\/\S*/gi, '')
+    .replace(/\bwww\.\S*/gi, '')
+    // "shop.example" and "SHOP.EXAMPLE", but not "J.Smith".
+    .replace(/[\w-]+(?:\.[\w-]+)*\.(?:[a-z]{2,24}|[A-Z]{2,24})\b(?:\/\S*)?/g, '')
+    .replace(/[<>@]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**

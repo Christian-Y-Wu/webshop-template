@@ -1,3 +1,4 @@
+import { siteConfig } from '@/config/site';
 import { cn } from '@/lib/utils';
 
 /* Lightweight, dependency-free payment "chips". Swap for brand SVGs in prod. */
@@ -14,6 +15,8 @@ const LABELS: Record<string, string> = {
 };
 
 export function PaymentIcons({ methods, className }: { methods: readonly string[]; className?: string }) {
+  // A store paid by bank transfer takes none of these cards.
+  if (siteConfig.checkout.provider === 'invoice' || methods.length === 0) return null;
   return (
     <ul className={cn('flex flex-wrap items-center gap-1.5', className)}>
       {methods.map((m) => (

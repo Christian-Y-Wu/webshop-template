@@ -15,7 +15,7 @@ export function StarRating({
   const full = Math.floor(rating);
   const frac = rating - full;
   return (
-    <span className={cn('inline-flex items-center gap-0.5', className)} aria-label={`Rated ${rating} out of 5`}>
+    <span role="img" className={cn('inline-flex items-center gap-0.5', className)} aria-label={`Rated ${rating} out of 5`}>
       {Array.from({ length: 5 }).map((_, i) => {
         const fill = i < full ? 1 : i === full ? frac : 0;
         return (
@@ -27,7 +27,7 @@ export function StarRating({
           </span>
         );
       })}
-      {showValue && <span className="ml-1 text-xs font-medium text-ink-soft">{rating.toFixed(1)}</span>}
+      {showValue && <span aria-hidden className="ml-1 text-xs font-medium text-ink-soft">{rating.toFixed(1)}</span>}
     </span>
   );
 }

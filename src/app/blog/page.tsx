@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { ArrowRight } from 'lucide-react';
+import { siteConfig } from '@/config/site';
 import { blogPosts } from '@/lib/data/blog';
 import { buildMetadata } from '@/lib/seo';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
@@ -8,11 +9,16 @@ import { MediaImage } from '@/components/ui/media-image';
 import { Reveal } from '@/components/ui/reveal';
 import { formatDate } from '@/lib/utils';
 
-export const metadata: Metadata = buildMetadata({
+const page = buildMetadata({
   title: 'The Journal',
-  description: 'Stories, style guides and inspiration from the AURA studio.',
+  description: `Stories, style guides and inspiration from ${siteConfig.name}.`,
   path: '/blog',
 });
+
+export const metadata: Metadata = {
+  ...page,
+  alternates: { ...page.alternates, types: { 'application/rss+xml': '/blog/feed.xml' } },
+};
 
 export default function BlogIndexPage() {
   const [featured, ...rest] = blogPosts;

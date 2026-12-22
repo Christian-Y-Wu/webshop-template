@@ -1,5 +1,7 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import { siteConfig } from '@/config/site';
+import { currencyDecimals } from '@/lib/money';
 
 /** Merge Tailwind classes with conflict resolution. */
 export function cn(...inputs: ClassValue[]) {
@@ -19,12 +21,18 @@ export function formatMoney(
     return new Intl.NumberFormat(currency.locale ?? 'en-US', {
       style: 'currency',
       currency: currency.code,
-      maximumFractionDigits: converted % 1 === 0 ? 0 : 2,
+      // "$48", not "$48.00" — and never "¥1,999.6", an amount that doesn't exist.
+      ...(Number.isInteger(converted) ? { minimumFractionDigits: 0 } : {}),
+      maximumFractionDigits: Number.isInteger(converted) ? 0 : currencyDecimals(currency.code),
     }).format(converted);
   } catch {
     return `${currency.code} ${converted.toFixed(2)}`;
   }
 }
+
+/** The currency the store charges in — for text that isn't the shopper's own. */
+export const baseCurrency =
+  siteConfig.currencies.find((c) => c.code === siteConfig.defaultCurrency) ?? siteConfig.currencies[0];
 
 export function slugify(input: string) {
   return input

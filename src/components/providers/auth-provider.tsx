@@ -36,6 +36,9 @@ interface AuthContextValue {
   hydrated: boolean;
   login: (email: string) => AuthResult;
   register: (input: { firstName: string; lastName: string; email: string }) => AuthResult;
+  update: (changes: { firstName: string; lastName: string }) => void;
+  /** Delete the account from this browser. */
+  remove: () => void;
   logout: () => void;
 }
 
@@ -103,8 +106,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
   };
 
+  const update = (changes: { firstName: string; lastName: string }) => {
+    if (!user) return;
+    const next = { ...user, firstName: changes.firstName.trim() || user.firstName, lastName: changes.lastName.trim() };
+    window.localStorage.setItem(USERS_KEY, JSON.stringify(readUsers().map((u) => (u.email === user.email ? next : u))));
+    setUser(next);
+  };
+
+  const remove = () => {
+    if (!user) return;
+    window.localStorage.setItem(USERS_KEY, JSON.stringify(readUsers().filter((u) => u.email !== user.email)));
+    logout();
+  };
+
   return (
-    <AuthContext.Provider value={{ user, hydrated, login, register, logout }}>
+    <AuthContext.Provider value={{ user, hydrated, login, register, update, remove, logout }}>
       {children}
     </AuthContext.Provider>
   );

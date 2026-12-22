@@ -6,13 +6,14 @@ import { useEffect } from 'react';
 import { Heart, LayoutDashboard, LogOut, MapPin, Package, Settings } from 'lucide-react';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { useAuth } from '@/components/providers/auth-provider';
+import { siteConfig } from '@/config/site';
 import { cn } from '@/lib/utils';
 
 const nav = [
   { label: 'Dashboard', href: '/account', icon: LayoutDashboard },
   { label: 'Orders', href: '/account/orders', icon: Package },
-  { label: 'Addresses', href: '/account/addresses', icon: MapPin },
-  { label: 'Wishlist', href: '/account/wishlist', icon: Heart },
+  { label: 'Address', href: '/account/addresses', icon: MapPin },
+  ...(siteConfig.features.wishlist ? [{ label: 'Wishlist', href: '/wishlist', icon: Heart }] : []),
   { label: 'Settings', href: '/account/settings', icon: Settings },
 ];
 

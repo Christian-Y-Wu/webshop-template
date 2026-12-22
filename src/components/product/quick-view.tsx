@@ -3,19 +3,26 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Minus, Plus, X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
+import { QuantityStepper } from '@/components/cart/quantity-stepper';
+import { ColorPicker, SizePicker } from '@/components/product/product-options';
+import { RestockForm } from '@/components/product/restock-form';
+import { useAddToCart } from '@/components/product/use-add-to-cart';
 import { useUI } from '@/components/providers/ui-provider';
 import { useStore } from '@/components/providers/store-provider';
 import { MediaImage } from '@/components/ui/media-image';
 import { Badge } from '@/components/ui/badge';
-import { Price } from '@/components/ui/price';
+import { Price, ProductPrice } from '@/components/ui/price';
 import { StarRating } from '@/components/ui/star-rating';
+import { siteConfig } from '@/config/site';
+import { priceFor } from '@/lib/data/products';
 import { useFocusTrap } from '@/lib/use-focus-trap';
 import { cn, compactNumber } from '@/lib/utils';
 
 export function QuickView() {
-  const { quickView, closeQuickView, openOverlay, toast } = useUI();
-  const { addLine } = useStore();
+  const { quickView, closeQuickView } = useUI();
+  const { t } = useStore();
+  const addToCart = useAddToCart();
   const product = quickView;
   const trapRef = useFocusTrap<HTMLDivElement>(Boolean(product), closeQuickView);
 
@@ -27,7 +34,7 @@ export function QuickView() {
   useEffect(() => {
     if (product) {
       setColor(product.colors?.[0]?.name);
-      setSize(undefined);
+      setSize(product.sizes?.length === 1 ? product.sizes[0] : undefined);
       setQty(1);
       setActiveImage(0);
     }
@@ -40,10 +47,8 @@ export function QuickView() {
 
   function handleAdd() {
     if (!product || !canAdd) return;
-    addLine({ product, color, size, quantity: qty });
-    toast({ title: 'Added to cart', description: product.title, image: product.images[0].seed, variant: 'success' });
     closeQuickView();
-    openOverlay('cart');
+    addToCart({ product, color, size, quantity: qty });
   }
 
   return (
@@ -66,14 +71,14 @@ export function QuickView() {
               className="relative grid max-h-[92vh] w-full max-w-3xl grid-cols-1 overflow-hidden rounded-t-3xl bg-canvas sm:grid-cols-2 sm:rounded-3xl"
               role="dialog"
               aria-modal="true"
-              aria-label={`Quick view: ${product.title}`}
+              aria-label={`${t('product.quickView')}: ${product.title}`}
               ref={trapRef}
               tabIndex={-1}
             >
               <button
                 onClick={closeQuickView}
                 className="absolute right-3 top-3 z-10 grid h-9 w-9 place-items-center rounded-full bg-surface/80 text-ink shadow-soft backdrop-blur hover:bg-surface"
-                aria-label="Close quick view"
+                aria-label={t('common.close')}
               >
                 <X size={18} />
               </button>
@@ -86,7 +91,7 @@ export function QuickView() {
                     src={product.images[activeImage].src}
                     alt={product.images[activeImage].alt}
                   />
-                  <div className="absolute left-3 top-3 flex flex-col gap-1.5">
+                  <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5">
                     {product.badges?.slice(0, 2).map((b) => (
                       <Badge key={b.label} tone={b.tone}>
                         {b.label}
@@ -111,88 +116,60 @@ export function QuickView() {
 
               {/* Details */}
               <div className="flex flex-col overflow-y-auto p-6">
-                <div className="flex items-center gap-2 text-xs text-ink-muted">
-                  <StarRating rating={product.rating.rating} size={13} />
-                  <span>
-                    {product.rating.rating} · {compactNumber(product.rating.count)} reviews
-                  </span>
-                </div>
+                {siteConfig.features.reviews && product.rating.count > 0 && (
+                  <div className="flex items-center gap-2 text-xs text-ink-muted">
+                    <StarRating rating={product.rating.rating} size={13} />
+                    <span>
+                      {product.rating.rating} ·{' '}
+                      {t('product.reviewCount', { n: compactNumber(product.rating.count) })}
+                    </span>
+                  </div>
+                )}
                 <h2 className="mt-2 font-serif text-2xl leading-tight">{product.title}</h2>
                 {product.subtitle && <p className="mt-1 text-sm text-ink-muted">{product.subtitle}</p>}
                 <div className="mt-3">
-                  <Price amount={product.price} compareAt={product.compareAtPrice} size="lg" />
+                  {size ? (
+                    <Price
+                      amount={priceFor(product, size)}
+                      compareAt={priceFor(product, size) === product.price ? product.compareAtPrice : null}
+                      size="lg"
+                    />
+                  ) : (
+                    <ProductPrice product={product} size="lg" />
+                  )}
                 </div>
                 <p className="mt-4 text-sm leading-relaxed text-ink-soft line-clamp-3">{product.description}</p>
 
-                {/* Colors */}
-                {product.colors && (
+                {product.colors && product.colors.length > 0 && (
                   <div className="mt-5">
-                    <p className="mb-2 text-xs font-medium text-ink">
-                      Colour: <span className="text-ink-soft">{color}</span>
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {product.colors.map((c) => (
-                        <button
-                          key={c.name}
-                          onClick={() => setColor(c.name)}
-                          aria-label={c.name}
-                          className={cn(
-                            'h-8 w-8 rounded-full ring-1 ring-inset ring-black/10 transition-transform hover:scale-110',
-                            color === c.name && 'ring-2 ring-ink ring-offset-2 ring-offset-canvas',
-                          )}
-                          style={{ background: c.hex }}
-                        />
-                      ))}
-                    </div>
+                    <ColorPicker colors={product.colors} value={color} onChange={setColor} />
                   </div>
                 )}
-
-                {/* Sizes */}
-                {product.sizes && (
+                {product.sizes && product.sizes.length > 0 && (
                   <div className="mt-5">
-                    <p className="mb-2 text-xs font-medium text-ink">Size</p>
-                    <div className="flex flex-wrap gap-2">
-                      {product.sizes.map((s) => (
-                        <button
-                          key={s}
-                          onClick={() => setSize(s)}
-                          className={cn(
-                            'min-w-[46px] rounded-lg border px-3 py-2 text-sm transition-colors',
-                            size === s
-                              ? 'border-ink bg-ink text-canvas'
-                              : 'border-line text-ink-soft hover:border-ink',
-                          )}
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </div>
+                    <SizePicker sizes={product.sizes} value={size} onChange={setSize} />
                   </div>
                 )}
 
                 {/* Qty + add */}
                 <div className="mt-auto pt-6">
-                  <div className="flex gap-3">
-                    <div className="flex items-center rounded-pill border border-line">
-                      <button onClick={() => setQty((q) => Math.max(1, q - 1))} className="grid h-11 w-11 place-items-center text-ink-soft hover:text-ink" aria-label="Decrease">
-                        <Minus size={15} />
-                      </button>
-                      <span className="w-8 text-center tabular-nums">{qty}</span>
-                      <button onClick={() => setQty((q) => q + 1)} className="grid h-11 w-11 place-items-center text-ink-soft hover:text-ink" aria-label="Increase">
-                        <Plus size={15} />
+                  {soldOut ? (
+                    <RestockForm product={product} color={color} size={size} />
+                  ) : (
+                    <div className="flex gap-3">
+                      <QuantityStepper value={qty} max={Math.min(product.stock, 99)} onChange={setQty} />
+                      <button type="button" onClick={handleAdd} disabled={!canAdd} className="btn-accent flex-1 px-4">
+                        {t(canAdd ? 'common.addToCart' : 'product.chooseSize')}
+                        {canAdd && <Check size={16} aria-hidden />}
                       </button>
                     </div>
-                    <button onClick={handleAdd} disabled={!canAdd} className="btn-accent flex-1">
-                      {soldOut ? 'Sold out' : needsSize && !size ? 'Select a size' : 'Add to cart'}
-                      {canAdd && <Check size={16} />}
-                    </button>
-                  </div>
+                  )}
                   <Link
                     href={`/products/${product.slug}`}
                     onClick={closeQuickView}
                     className="mt-3 block text-center text-sm text-ink-soft link-underline"
                   >
-                    View full details
+                    {t('common.viewDetails')}
                   </Link>
                 </div>
               </div>

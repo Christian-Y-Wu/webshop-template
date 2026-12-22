@@ -1,60 +1,57 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { CheckCircle2 } from 'lucide-react';
-import Stripe from 'stripe';
+import { cookies } from 'next/headers';
+import { OrderResult } from '@/components/cart/order-result';
+import { checkPayment, type PaymentCheck } from '@/lib/payments';
+import { PAYMENT_COOKIE, readPaymentCookie } from '@/lib/payments/return-cookie';
 import { buildMetadata } from '@/lib/seo';
-import { siteConfig } from '@/config/site';
-import { formatMoney } from '@/lib/utils';
-import { fromStripeAmount } from '@/lib/stripe-currency';
-import { ClearCartOnMount } from '@/components/cart/clear-cart-on-mount';
+
+/* ==========================================================================
+   /checkout/success — where every provider sends the buyer afterwards.
+
+   Being here proves nothing: the address can be typed. The payment is looked
+   up at the provider, and the page says what the provider says.
+   ========================================================================== */
 
 export const metadata: Metadata = buildMetadata({
-  title: 'Order confirmed',
-  description: 'Your order was placed successfully.',
+  title: 'Your order',
+  description: 'The status of your order.',
   path: '/checkout/success',
   noIndex: true,
 });
 
-async function getSession(sessionId?: string) {
-  const secretKey = process.env.STRIPE_SECRET_KEY;
-  if (!secretKey || !sessionId) return null;
-  try {
-    const stripe = new Stripe(secretKey);
-    return await stripe.checkout.sessions.retrieve(sessionId);
-  } catch {
-    return null;
-  }
+type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
+
+async function findPayment(params: Record<string, string | string[] | undefined>): Promise<PaymentCheck> {
+  const id = (name: string) => {
+    const value = params[name];
+    // Ids go into a provider's API address: letters, digits, _ and - only.
+    return typeof value === 'string' && /^[A-Za-z0-9_-]{6,120}$/.test(value) ? value : undefined;
+  };
+
+  const session = id('session_id');
+  if (session) return checkPayment('stripe', session);
+  const order = id('order');
+  if (params.provider === 'paypal' && order) return checkPayment('paypal', order);
+
+  const waiting = readPaymentCookie((await cookies()).get(PAYMENT_COOKIE)?.value);
+  return waiting ? checkPayment(waiting.provider, waiting.id) : { state: 'unknown' };
 }
 
-export default async function CheckoutSuccessPage({
-  searchParams,
-}: {
-  searchParams: { session_id?: string };
-}) {
-  const session = await getSession(searchParams.session_id);
-  const currency = siteConfig.currencies.find((c) => c.code === siteConfig.defaultCurrency) ?? siteConfig.currencies[0];
-  const total =
-    session?.amount_total != null
-      ? fromStripeAmount(session.amount_total, siteConfig.defaultCurrency)
-      : null;
+/** j•••@example.com — enough to recognise your own, useless to anyone else. */
+function maskEmail(email?: string): string | undefined {
+  const at = email?.lastIndexOf('@') ?? -1;
+  return email && at > 0 ? `${email[0]}•••${email.slice(at)}` : undefined;
+}
 
+export default async function CheckoutSuccessPage({ searchParams }: PageProps) {
+  const payment = await findPayment(await searchParams);
   return (
-    <div className="container-page py-24 text-center">
-      {/* Also records the `purchase` analytics event — see the component. */}
-      <ClearCartOnMount transactionId={session?.id} value={total ?? undefined} />
-      <div className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-success/10 text-success">
-        <CheckCircle2 size={32} />
-      </div>
-      <h1 className="mt-6 font-serif text-3xl">Thank you — your order is confirmed</h1>
-      <p className="mx-auto mt-3 max-w-md text-ink-soft">
-        {session?.customer_details?.email
-          ? `A receipt is on its way to ${session.customer_details.email}.`
-          : `A confirmation has been sent to your email. Questions? Reach us at ${siteConfig.email}.`}
-      </p>
-      {total != null && <p className="mt-6 font-serif text-2xl">{formatMoney(total, currency)}</p>}
-      <Link href="/" className="btn-primary mt-8">
-        Continue shopping
-      </Link>
-    </div>
+    <OrderResult
+      state={payment.state}
+      id={payment.id}
+      reference={payment.reference}
+      total={payment.total}
+      email={maskEmail(payment.email)}
+    />
   );
 }

@@ -16,7 +16,7 @@ export function Reveal({
   children: React.ReactNode;
   className?: string;
   delay?: number;
-  as?: keyof JSX.IntrinsicElements;
+  as?: keyof React.JSX.IntrinsicElements;
 }) {
   const ref = useRef<HTMLElement | null>(null);
   const [visible, setVisible] = useState(false);
@@ -37,10 +37,11 @@ export function Reveal({
     return () => observer.disconnect();
   }, []);
 
-  const Component = Tag as any;
+  // Any tag, one ref: the union of every element's props is beyond TypeScript.
+  const Component = Tag as React.ElementType;
   return (
     <Component
-      ref={ref as any}
+      ref={ref}
       style={delay ? { transitionDelay: `${delay}ms` } : undefined}
       className={cn('reveal', visible && 'is-visible', className)}
     >

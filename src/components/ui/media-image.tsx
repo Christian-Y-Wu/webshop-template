@@ -1,5 +1,5 @@
-import Image from 'next/image';
 import { siteConfig } from '@/config/site';
+import { Photo } from '@/components/ui/photo';
 import { cn, seededRandom } from '@/lib/utils';
 
 /* ==========================================================================
@@ -110,6 +110,20 @@ function monogramText(): string {
   return initials.slice(0, 3).toUpperCase();
 }
 
+/** Hosts next.config.ts lets the image optimiser fetch from. */
+const OPTIMIZED_HOSTS = new Set((process.env.NEXT_PUBLIC_IMAGE_HOSTS ?? '').split(','));
+
+/** Files in /public, or a listed host. Anything else is shown as it is, so a
+ *  photo from a new address appears at once instead of breaking the page. */
+function canOptimize(src: string): boolean {
+  if (src.startsWith('/')) return !src.endsWith('.svg');
+  try {
+    return OPTIMIZED_HOSTS.has(new URL(src).hostname);
+  } catch {
+    return false;
+  }
+}
+
 interface MediaImageProps {
   seed: string;
   alt: string;
@@ -124,35 +138,42 @@ interface MediaImageProps {
 }
 
 export function MediaImage({
-  seed,
-  alt,
   src,
-  className,
-  monogram = true,
   priority,
   sizes = '(max-width: 768px) 100vw, 33vw',
-  rounded,
+  ...placeholder
 }: MediaImageProps) {
-  if (src) {
-    return (
-      <Image
-        src={src}
-        alt={alt}
-        fill
-        sizes={sizes}
-        priority={priority}
-        className={cn('object-cover', rounded && 'rounded-card', className)}
-      />
-    );
-  }
+  if (!src) return <Placeholder {...placeholder} />;
 
+  const { alt, rounded, className } = placeholder;
+  return (
+    <Photo
+      src={src}
+      alt={alt}
+      fill
+      sizes={sizes}
+      priority={priority}
+      unoptimized={!canOptimize(src)}
+      className={cn('object-cover', rounded && 'rounded-card', className)}
+      fallback={<Placeholder {...placeholder} />}
+    />
+  );
+}
+
+function Placeholder({
+  seed,
+  alt,
+  className,
+  monogram = true,
+  rounded,
+}: Pick<MediaImageProps, 'seed' | 'alt' | 'className' | 'monogram' | 'rounded'>) {
   const showMonogram = monogram && siteConfig.imagery.monogram;
   const mark = showMonogram ? monogramText() : '';
 
   return (
     <div
-      role="img"
-      aria-label={alt}
+      // Decorative (alt="") means a screen reader should pass it by.
+      {...(alt ? { role: 'img', 'aria-label': alt } : { 'aria-hidden': true })}
       className={cn('absolute inset-0 overflow-hidden', rounded && 'rounded-card', className)}
       style={layersFor(seed)}
     >

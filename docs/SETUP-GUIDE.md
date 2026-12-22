@@ -113,8 +113,14 @@ Then place a test order end to end and confirm you land on
 `/checkout/success`. Stripe: card `4242 4242 4242 4242`, any future date, any
 CVC. PayPal: a sandbox buyer account. Mollie: choose "paid" on its test screen.
 
-While you're on that page, check **shipping and tax**: the template ships with
-a flat rate and an estimated tax percentage that are placeholders, not advice.
+While you're on that page, check **shipping and tax**. The template ships with
+one flat rate to every country and no real tax rate: placeholders, not advice.
+Add a **shipping zone** per price you charge (type `DK, SE` or simply `EU`), and
+checkout offers those countries only. Turn on **My prices include the tax** if
+you sell to consumers in the EU or UK.
+
+Using Stripe? Add its **webhook** too, or an order whose buyer closed the tab is
+only visible in Stripe's dashboard. `.env.example` lists the address and events.
 
 Swap to live keys **in your host's environment variables** on launch day —
 never commit them.
@@ -165,7 +171,8 @@ CONTACT_TO_EMAIL=you@your-store.com
 
 On a brand-new Resend account the default sender can only deliver to your own
 address — plenty for testing. Verify your domain in Resend and set
-`CONTACT_FROM_EMAIL=hello@your-store.com` before launch.
+`CONTACT_FROM_EMAIL=hello@your-store.com` before launch: that is also what lets
+the store send buyers their order confirmation.
 
 **Webhook — the flexible route.** Any URL that accepts a JSON POST:
 
@@ -176,7 +183,7 @@ NOTIFY_WEBHOOK_URL=https://hooks.zapier.com/…
 A Zapier or Make scenario can drop contact messages into Slack and newsletter
 addresses into a Google Sheet or Mailchimp, with no code.
 
-Restart `npm run dev`, send yourself a test message from `/pages/contact`, and
+Restart `npm run dev`, press **Send a test** on the launch checklist, and
 confirm it arrives. Remember to add the same variables to your host's
 environment on deploy — `.env.local` is never committed.
 
@@ -204,7 +211,7 @@ The template deploys anywhere Next.js runs. On Vercel:
 1. Push the repo to GitHub (with your committed settings/products JSON).
 2. **Import** the repo in Vercel — no build settings needed.
 3. Add env vars in Vercel → Settings → Environment Variables:
-   - `STRIPE_SECRET_KEY` (when ready for real payments)
+   - `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (when ready for real payments)
    - `RESEND_API_KEY` + `CONTACT_TO_EMAIL`, and/or `NOTIFY_WEBHOOK_URL` —
      without these the live contact form silently drops customer messages
    - `NEXT_PUBLIC_SITE_URL` (once you attach a custom domain)
@@ -243,8 +250,8 @@ store keeps working throughout.
 - Submit your domain in **Google Search Console** and submit `/sitemap.xml`.
 - Check a share preview (e.g. paste your URL into opengraph.xyz or a Slack DM).
 - Point the studio's social links at your real profiles.
-- Read [SECURITY.md](../SECURITY.md) — especially the two documented
-  limitations (demo customer auth, client-priced cart) and when to fix them.
+- Add `/feeds/products.xml` in Google Merchant Center to appear in Shopping.
+- Read [SECURITY.md](../SECURITY.md) — especially the part on customer accounts.
 
 ---
 
@@ -293,5 +300,8 @@ provider's `user / login / register / logout` interface.
 | Studio says "Read-only deploy" | You're on a deployed build. Edits happen locally via `npm run dev`, then commit + push. |
 | Save rejected with a validation list | Fix the listed fields — the API refuses to write config that would break the site (e.g. featured product that doesn't exist). |
 | Checkout button says demo mode | `STRIPE_SECRET_KEY` missing — Step 4. |
-| Real product photo doesn't load | Add the image host to `remotePatterns` in `next.config.mjs`. |
+| A new photo loads slowly | Restart `npm run dev` (or redeploy): its host is then resized too. |
+| A script or widget you added doesn't load | The Content-Security-Policy stops it. Add its host in `src/lib/security/csp.ts`. |
+| Saved something you regret | Admin Studio → **History** → Restore. |
+| `/admin` says the password is too short | Deployed stores need 12 characters or more. Change `ADMIN_PASSWORD` at your host. |
 | Build fails on content validation | Read the message — it names the file, the bad reference and a suggestion. |

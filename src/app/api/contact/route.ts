@@ -5,10 +5,10 @@ import {
   cleanText,
   isBot,
   isValidEmail,
-  sameOrigin,
 } from '@/lib/form-submission';
 import { notify } from '@/lib/notify';
 import { CONTACT_LIMIT, rateLimit } from '@/lib/rate-limit';
+import { fromStore, readJson } from '@/lib/security/request';
 
 /* ==========================================================================
    POST /api/contact — delivers a contact-page message to the store owner.
@@ -24,7 +24,7 @@ import { CONTACT_LIMIT, rateLimit } from '@/lib/rate-limit';
    ========================================================================== */
 
 export async function POST(req: NextRequest) {
-  if (!sameOrigin(req.headers.get('origin'), req.nextUrl.host)) {
+  if (!fromStore(req)) {
     return NextResponse.json({ ok: false, error: 'bad_origin' }, { status: 403 });
   }
 
@@ -36,17 +36,19 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const parsed = await readJson(req);
+  if (!parsed.ok) return NextResponse.json({ ok: false, error: parsed.error }, { status: parsed.status });
+  const { body } = parsed;
 
   // Caught bots get the same answer a person gets — see HONEYPOT_FIELD.
   if (isBot(body)) {
     return NextResponse.json({ ok: true, demo: false });
   }
 
-  const name = cleanText(body?.name, LIMITS.name);
-  const email = cleanText(body?.email, LIMITS.email);
-  const subject = cleanText(body?.subject, LIMITS.subject) || 'General enquiry';
-  const message = cleanMultiline(body?.message, LIMITS.message);
+  const name = cleanText(body.name, LIMITS.name);
+  const email = cleanText(body.email, LIMITS.email);
+  const subject = cleanText(body.subject, LIMITS.subject) || 'General enquiry';
+  const message = cleanMultiline(body.message, LIMITS.message);
 
   if (!name || !message) {
     return NextResponse.json({ ok: false, error: 'missing_fields' }, { status: 400 });

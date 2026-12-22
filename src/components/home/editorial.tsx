@@ -1,13 +1,20 @@
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
+import { siteConfig } from '@/config/site';
+import { shippableCountries } from '@/lib/shipping';
+import { hasSocialProof } from '@/lib/social-proof';
+import { compactNumber } from '@/lib/utils';
 import { MediaImage } from '@/components/ui/media-image';
 import { Reveal } from '@/components/ui/reveal';
 
+/** Numbers the store can stand behind: they come from its own settings. */
+const countries = siteConfig.checkout.shippingZones.length > 0 ? shippableCountries().length : 0;
+const days = siteConfig.trust.guaranteeDays;
 const stats = [
-  { value: '12k+', label: 'Five-star reviews' },
-  { value: '60+', label: 'Countries shipped' },
-  { value: '100%', label: 'Traceable materials' },
-];
+  hasSocialProof && { value: compactNumber(siteConfig.trust.ratingCount), label: 'Customer reviews' },
+  countries > 1 && { value: String(countries), label: 'Countries we ship to' },
+  days > 0 && { value: String(days), label: 'Days to change your mind' },
+].filter((s): s is { value: string; label: string } => Boolean(s));
 
 export function Editorial() {
   return (
@@ -19,23 +26,25 @@ export function Editorial() {
             Fewer, better things — made to be lived in
           </h2>
           <p className="mt-5 text-ink-soft text-pretty">
-            We believe good design should be felt, not just seen. Every AURA piece begins with a
+            We believe good design should be felt, not just seen. Every {siteConfig.name} piece begins with a
             question: will this still be loved in ten years? We work with small, specialist makers,
             choose materials that age beautifully, and obsess over the details you can’t see.
           </p>
           <p className="mt-4 text-ink-soft text-pretty">
-            The result is a collection built to last — quietly luxurious, endlessly wearable, and
-            kinder to the planet.
+            The result is a collection built to last — quietly luxurious, and easy to live with
+            every day.
           </p>
 
-          <div className="mt-8 grid grid-cols-3 gap-6 border-y border-line py-6">
-            {stats.map((s) => (
-              <div key={s.label}>
-                <p className="font-serif text-3xl text-ink">{s.value}</p>
-                <p className="mt-1 text-xs text-ink-muted">{s.label}</p>
-              </div>
-            ))}
-          </div>
+          {stats.length > 0 && (
+            <div className="mt-8 flex flex-wrap gap-x-12 gap-y-6 border-y border-line py-6">
+              {stats.map((s) => (
+                <div key={s.label}>
+                  <p className="font-serif text-3xl text-ink">{s.value}</p>
+                  <p className="mt-1 text-xs text-ink-muted">{s.label}</p>
+                </div>
+              ))}
+            </div>
+          )}
 
           <Link href="/pages/about" className="btn-primary mt-8">
             Read our story

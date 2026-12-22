@@ -11,7 +11,7 @@ export const faqs: FaqItem[] = [
     category: 'Shipping',
     question: 'Do you ship internationally?',
     answer:
-      'Yes — we ship to over 60 countries worldwide with carbon-neutral delivery. Duties and taxes are calculated transparently at checkout so there are no surprises on arrival.',
+      'Yes — we ship to over 60 countries worldwide with tracked delivery. Duties and taxes are calculated transparently at checkout so there are no surprises on arrival.',
   },
   {
     category: 'Shipping',

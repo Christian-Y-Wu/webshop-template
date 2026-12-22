@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { siteConfig } from '@/config/site';
 import { requireAdmin } from '@/lib/admin/auth';
 import { AI_ASSIST_LIMIT, rateLimit } from '@/lib/rate-limit';
+import { readJson } from '@/lib/security/request';
 
 /* ==========================================================================
    POST /api/admin/ai — the studio's "write this for me" button.
@@ -95,13 +96,16 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'rate_limited' }, { status: 429 });
   }
 
-  const body = await req.json().catch(() => null);
-  const task = TASKS[body?.task as TaskKey] ? (body.task as TaskKey) : null;
+  const parsed = await readJson(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  const { body } = parsed;
+  // Own keys only: "constructor" is a property of every object, not a task.
+  const task = typeof body.task === 'string' && Object.hasOwn(TASKS, body.task) ? (body.task as TaskKey) : null;
   if (!task) {
     return NextResponse.json({ error: 'unknown_task' }, { status: 400 });
   }
 
-  const brief = typeof body?.brief === 'string' ? body.brief.slice(0, 2000) : '';
+  const brief = typeof body.brief === 'string' ? body.brief.slice(0, 2000) : '';
   const spec = TASKS[task];
 
   const schema = {
@@ -132,7 +136,8 @@ export async function POST(req: NextRequest) {
     const client = new Anthropic({ apiKey });
     const response = await client.messages.create({
       model: siteConfig.ai.model,
-      max_tokens: 1500,
+      // Room for the model's thinking as well as the copy itself.
+      max_tokens: 6000,
       output_config: {
         effort: 'medium',
         format: { type: 'json_schema', schema },
@@ -143,6 +148,10 @@ export async function POST(req: NextRequest) {
 
     if (response.stop_reason === 'refusal') {
       return NextResponse.json({ error: 'refused' }, { status: 400 });
+    }
+    // Cut off, or not the shape we asked for: nothing in it is safe to use.
+    if (response.stop_reason !== 'end_turn') {
+      return NextResponse.json({ error: 'generation_failed' }, { status: 502 });
     }
 
     const text = response.content

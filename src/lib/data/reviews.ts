@@ -1,7 +1,15 @@
+import { demoProductIds, getProductById } from '@/lib/data/products';
 import type { Review } from '@/lib/types';
 
-/* A pool of placeholder reviews. `getReviews` maps them onto any product so
-   every PDP has believable social proof out of the box. */
+/* ==========================================================================
+   REVIEWS — invented ones for the demo products, real ones for yours.
+
+   The pool below exists so the demo store has something to show. It is never
+   put on a product you added: invented customer reviews are banned in the EU
+   (Unfair Commercial Practices Directive, annex I, 23b–c), and a shopper who
+   spots one trusts nothing else on the page. Your own reviews live on the
+   product: Admin Studio → Products → Reviews.
+   ========================================================================== */
 
 const REVIEW_POOL: Omit<Review, 'id' | 'productId'>[] = [
   {
@@ -74,12 +82,27 @@ const REVIEW_POOL: Omit<Review, 'id' | 'productId'>[] = [
 ];
 
 export function getReviews(productId: string, count?: number): Review[] {
-  const n = count ?? REVIEW_POOL.length;
-  return REVIEW_POOL.slice(0, n).map((r, i) => ({
+  const pool = demoProductIds.has(productId) ? REVIEW_POOL : (getProductById(productId)?.reviews ?? []);
+  return pool.slice(0, count).map((r, i) => ({
+    location: undefined,
+    helpful: 0,
     ...r,
     id: `${productId}-r${i}`,
     productId,
   }));
+}
+
+/** True when a product's reviews are the template's own samples. */
+export function hasSampleReviews(productId: string): boolean {
+  return demoProductIds.has(productId);
+}
+
+/** How many of each star a list of real reviews holds. */
+export function countStars(reviews: Review[]) {
+  return [5, 4, 3, 2, 1].map((stars) => {
+    const count = reviews.filter((r) => Math.round(r.rating) === stars).length;
+    return { stars, count, percent: reviews.length ? Math.round((count / reviews.length) * 100) : 0 };
+  });
 }
 
 /** Ratings distribution (5→1 stars) for the histogram, derived from a summary. */

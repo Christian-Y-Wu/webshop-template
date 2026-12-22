@@ -9,12 +9,14 @@ import { siteConfig } from '@/config/site';
 import { Logo } from '@/components/ui/logo';
 import { LocaleSwitcher } from '@/components/layout/locale-switcher';
 import { ThemeToggle } from '@/components/layout/theme-toggle';
+import { useStore } from '@/components/providers/store-provider';
 import { useUI } from '@/components/providers/ui-provider';
 import { useFocusTrap } from '@/lib/use-focus-trap';
 import { cn } from '@/lib/utils';
 
 export function MobileMenu() {
   const { overlay, closeOverlay } = useUI();
+  const { t } = useStore();
   const open = overlay === 'menu';
   const [expanded, setExpanded] = useState<string | null>(null);
   const trapRef = useFocusTrap<HTMLElement>(open, closeOverlay);
@@ -105,12 +107,14 @@ export function MobileMenu() {
               </ul>
 
               <div className="mt-6 space-y-1 border-t border-line pt-6">
-                <Link href="/account" onClick={closeOverlay} className="flex items-center gap-3 py-2.5 text-ink-soft">
-                  <User size={18} /> Account
-                </Link>
+                {siteConfig.features.accounts && (
+                  <Link href="/account" onClick={closeOverlay} className="flex items-center gap-3 py-2.5 text-ink-soft">
+                    <User size={18} aria-hidden /> {t('nav.account')}
+                  </Link>
+                )}
                 {siteConfig.features.wishlist && (
-                  <Link href="/account/wishlist" onClick={closeOverlay} className="flex items-center gap-3 py-2.5 text-ink-soft">
-                    <Heart size={18} /> Wishlist
+                  <Link href="/wishlist" onClick={closeOverlay} className="flex items-center gap-3 py-2.5 text-ink-soft">
+                    <Heart size={18} aria-hidden /> {t('nav.wishlist')}
                   </Link>
                 )}
               </div>

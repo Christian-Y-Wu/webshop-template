@@ -15,6 +15,7 @@
    settings" object looks like.
    ========================================================================== */
 
+import { isHttpsUrl, isOwnPath, isSafeHref } from '../lib/security/urls';
 import type {
   AnnouncementItem,
   CurrencyConfig,
@@ -74,6 +75,14 @@ export interface FeatureFlags {
   deliveryEstimate: boolean;
   /** "Only N left" warnings on cards and product pages. */
   lowStockUrgency: boolean;
+  /** "Email me when it's back" on sold-out products. */
+  backInStock: boolean;
+  /** Share buttons on products, plus shareable cart and wishlist links. */
+  sharing: boolean;
+  /** The online withdrawal form EU shops must offer. See /pages/withdraw. */
+  withdrawalForm: boolean;
+  /** The account area. A demo until you connect a real sign-in service. */
+  accounts: boolean;
 }
 
 /** The order the Features section renders them in, with human copy. */
@@ -92,15 +101,19 @@ export const FEATURE_CATALOG: {
   { key: 'sizeGuide', label: 'Size guide', description: 'Measurement table on products that have sizes', group: 'shopping' },
   { key: 'infiniteScroll', label: 'Infinite scroll', description: 'Auto-load more products in collections', group: 'shopping' },
   { key: 'stickyAddToCart', label: 'Sticky add-to-cart', description: 'Buy bar that follows the visitor down the page', group: 'shopping' },
+  { key: 'backInStock', label: 'Back-in-stock requests', description: '“Email me when it’s back” on sold-out products — the request lands in your inbox', group: 'shopping' },
+  { key: 'sharing', label: 'Sharing', description: 'Share buttons on products and articles, and links that open a ready-filled cart or wishlist', group: 'shopping' },
 
   { key: 'freeShippingBar', label: 'Free-shipping bar', description: 'Progress bar toward the free-shipping threshold', group: 'urgency' },
   { key: 'lowStockUrgency', label: 'Low-stock warnings', description: '“Only 3 left” on cards and product pages', group: 'urgency' },
   { key: 'deliveryEstimate', label: 'Delivery estimate', description: 'Predicted arrival window on the product page', group: 'urgency' },
   { key: 'newsletterPopup', label: 'Newsletter popup', description: 'Email capture with a welcome discount', group: 'urgency' },
-  { key: 'recentlyPurchasedPopup', label: 'Social-proof toasts', description: '“Someone just bought …” notices — only honest once you have real orders', group: 'urgency' },
+  { key: 'recentlyPurchasedPopup', label: 'Social-proof toasts', description: '“Someone just bought …” with invented buyers. A demo effect: it never shows once the store takes real payments', group: 'urgency' },
 
   { key: 'announcementBar', label: 'Announcement bar', description: 'Rotating messages above the header', group: 'content' },
   { key: 'liveChat', label: 'Chat widget', description: 'Floating assistant — answers from your FAQ, or with AI when configured', group: 'content' },
+  { key: 'withdrawalForm', label: 'Withdrawal form', description: '“Withdraw from contract here” in the footer, with an emailed receipt — required for online sales to EU consumers since June 2026', group: 'content' },
+  { key: 'accounts', label: 'Customer accounts', description: 'Sign-in and account pages. A demo that lives in the visitor’s own browser until you connect a real sign-in service — leave it off for a shop with guest checkout', group: 'content' },
   { key: 'backToTop', label: 'Back to top', description: 'Floating scroll-to-top button on long pages', group: 'content' },
 ];
 
@@ -113,7 +126,14 @@ export const FEATURE_CATALOG: {
      2. The assistant is grounded: it is handed the store's real catalogue,
         policies and FAQ, and told to hand off rather than invent an answer. */
 
-export type AiModel = 'claude-opus-5' | 'claude-sonnet-5' | 'claude-haiku-4-5';
+export type AiModel = 'claude-opus-5-6' | 'claude-sonnet-5-6' | 'claude-haiku-5-5';
+
+/** Models earlier versions of this template saved, and what replaced them. */
+export const LEGACY_AI_MODELS: Record<string, AiModel> = {
+  'claude-opus-5': 'claude-opus-5-6',
+  'claude-sonnet-5': 'claude-sonnet-5-6',
+  'claude-haiku-4-5': 'claude-haiku-5-5',
+};
 
 export interface AiConfig {
   /** Use Claude for chat answers. Falls back to FAQ matching without a key. */
@@ -137,19 +157,19 @@ export const AI_MODEL_CATALOG: {
   description: string;
 }[] = [
   {
-    value: 'claude-opus-5',
-    label: 'Claude Opus 5',
-    description: 'The most capable model — best writing and the surest answers. The default.',
+    value: 'claude-opus-5-6',
+    label: 'Claude Opus 5.6',
+    description: 'The best writing and the surest answers. The default. Anthropic keeps requests to it for 30 days.',
   },
   {
-    value: 'claude-sonnet-5',
-    label: 'Claude Sonnet 5',
-    description: 'Near-Opus quality, lower cost per conversation. A good busy-store default.',
+    value: 'claude-sonnet-5-6',
+    label: 'Claude Sonnet 5.6',
+    description: 'Near-Opus quality at half the price per conversation. A good busy-store default.',
   },
   {
-    value: 'claude-haiku-4-5',
-    label: 'Claude Haiku 4.5',
-    description: 'Fastest and cheapest. Fine for simple “where is my order” traffic.',
+    value: 'claude-haiku-5-5',
+    label: 'Claude Haiku 5.5',
+    description: 'Fastest, and a small fraction of the price. Fine for simple “do you ship to …” traffic.',
   },
 ];
 
@@ -162,6 +182,18 @@ export const AI_MODEL_CATALOG: {
 
 export type PaymentProvider = 'demo' | 'stripe' | 'paypal' | 'mollie' | 'paymentLink' | 'invoice';
 
+/** One line of the shipping table: where, how much, and how long it takes. */
+export interface ShippingZone {
+  name: string;
+  /** ISO country codes. ['*'] is "everywhere not listed in another zone". */
+  countries: string[];
+  rate: number;
+  /** Free above this subtotal. null = never; undefined = the store's threshold. */
+  freeOver?: number | null;
+  /** Shown to the buyer, e.g. "2–4 working days". */
+  estimate?: string;
+}
+
 export interface CheckoutConfig {
   provider: PaymentProvider;
   /** For the 'paymentLink' provider: the hosted checkout URL to send buyers to. */
@@ -170,8 +202,30 @@ export interface CheckoutConfig {
   instructions: string;
   /** Estimated tax shown in the order summary, as a percentage. 0 hides it. */
   taxRatePercent: number;
+  /**
+   * True when your prices already contain the tax — the rule for selling to
+   * consumers in the EU and UK. The summary then says "incl. VAT" and shows how
+   * much of the total it is, instead of adding it on top.
+   */
+  pricesIncludeTax: boolean;
   /** Flat shipping charged below the free-shipping threshold. */
   shippingFlatRate: number;
+  /**
+   * Per-country shipping. Empty = the flat rate, to everywhere. With zones, the
+   * checkout only accepts countries one of them covers.
+   */
+  shippingZones: ShippingZone[];
+  /** Offer "collect it yourself", free of shipping. */
+  storePickup: boolean;
+  /** Where and when to collect. Shown at checkout and in the order email. */
+  pickupInstructions: string;
+  /** Smallest order you accept, before shipping. 0 = no minimum. */
+  minimumOrder: number;
+  /** Email the buyer an order confirmation (needs a verified sender). */
+  customerEmails: boolean;
+  /** Stop taking orders — holidays, a stock count, a move. Browsing still works. */
+  paused: boolean;
+  pausedMessage: string;
   /** Show the express-checkout (Apple/Google/Shop Pay) button row. */
   expressCheckout: boolean;
 }
@@ -564,6 +618,9 @@ export const PRESET_CATALOG: {
         // Real stock numbers, not a tactic — but a day-one shop rarely has
         // meaningful stock levels set, so leave it off until it means something.
         lowStockUrgency: false,
+        backInStock: true,
+        sharing: true,
+        withdrawalForm: true,
       },
       trust: { ratingCount: 0 },
     },
@@ -607,6 +664,9 @@ export const PRESET_CATALOG: {
         sizeGuide: true,
         deliveryEstimate: true,
         lowStockUrgency: true,
+        backInStock: true,
+        sharing: true,
+        withdrawalForm: true,
       },
       trust: { ratingCount: 12480 },
     },
@@ -650,7 +710,14 @@ function sections(on: HomeSectionKey[]): HomeSections {
  * `BASE_FEATURES` are the ones every shop wants — chrome rather than tactics —
  * so a store type only has to name what makes it different.
  */
-const BASE_FEATURES: (keyof FeatureFlags)[] = ['announcementBar', 'backToTop', 'liveChat'];
+const BASE_FEATURES: (keyof FeatureFlags)[] = [
+  'announcementBar',
+  'backToTop',
+  'liveChat',
+  'backInStock',
+  'sharing',
+  'withdrawalForm',
+];
 
 function features(on: (keyof FeatureFlags)[]): FeatureFlags {
   const wanted = new Set<keyof FeatureFlags>([...BASE_FEATURES, ...on]);
@@ -987,6 +1054,46 @@ const PRODUCT_ASPECTS: ProductAspect[] = PRODUCT_ASPECT_CATALOG.map((a) => a.val
 const CARD_HOVERS: CardHover[] = CARD_HOVER_CATALOG.map((h) => h.value);
 const CORNER_STYLES: CornerStyle[] = CORNER_STYLE_CATALOG.map((c) => c.value);
 
+const FEATURE_KEYS = new Set<string>(FEATURE_CATALOG.map((f) => f.key));
+const SOCIAL_KEYS = new Set(['instagram', 'tiktok', 'pinterest', 'youtube', 'facebook']);
+const CHECKOUT_FLAGS = ['expressCheckout', 'pricesIncludeTax', 'storePickup', 'customerEmails', 'paused'];
+const CHECKOUT_TEXTS = ['instructions', 'pickupInstructions', 'pausedMessage'];
+const CHECKOUT_AMOUNTS = ['taxRatePercent', 'shippingFlatRate', 'minimumOrder'];
+
+/** Every problem with a shipping table, in words the studio can show. */
+export function shippingZoneProblems(input: unknown): string[] {
+  if (!Array.isArray(input)) return ['"checkout.shippingZones" must be an array.'];
+  if (input.length > 50) return ['Keep the shipping table to 50 zones or fewer.'];
+  const errors: string[] = [];
+  const seen = new Map<string, string>();
+  input.forEach((raw, i) => {
+    const zone = (raw ?? {}) as Record<string, unknown>;
+    const label = isString(zone.name) && zone.name.trim() ? `Shipping zone "${zone.name}"` : `Shipping zone ${i + 1}`;
+    if (!isString(zone.name) || !zone.name.trim() || zone.name.length > 80) errors.push(`${label} needs a short name.`);
+    if (!isFiniteNumber(zone.rate) || zone.rate < 0) errors.push(`${label}: the rate must be zero or more.`);
+    if (zone.freeOver !== undefined && zone.freeOver !== null && (!isFiniteNumber(zone.freeOver) || zone.freeOver < 0)) {
+      errors.push(`${label}: "free over" must be zero or more, or empty.`);
+    }
+    if (zone.estimate !== undefined && (!isString(zone.estimate) || zone.estimate.length > 80)) {
+      errors.push(`${label}: the delivery estimate must be a short text.`);
+    }
+    if (!Array.isArray(zone.countries) || zone.countries.length === 0) {
+      errors.push(`${label} needs at least one country (or * for everywhere else).`);
+      return;
+    }
+    for (const country of zone.countries as unknown[]) {
+      if (!isString(country) || !/^(\*|[A-Z]{2})$/.test(country)) {
+        errors.push(`${label}: "${String(country)}" is not a two-letter country code or *.`);
+      } else if (seen.has(country)) {
+        errors.push(`${label}: ${country === '*' ? '“everywhere else”' : country} is already in "${seen.get(country)}".`);
+      } else {
+        seen.set(country, String(zone.name ?? `zone ${i + 1}`));
+      }
+    }
+  });
+  return errors;
+}
+
 function isString(v: unknown): v is string {
   return typeof v === 'string';
 }
@@ -1089,18 +1196,44 @@ export function validateSettings(input: unknown): string[] {
       for (const a of s.announcements as unknown[]) {
         const item = a as Record<string, unknown>;
         if (!item || !isString(item.text)) errors.push('Each announcement needs a "text" string.');
-        if (item?.href !== undefined && !isString(item.href)) errors.push('Announcement "href" must be a string.');
+        if (item?.href !== undefined && (!isString(item.href) || !isSafeHref(item.href.trim()))) {
+          errors.push('Announcement links must start with "/" or "https://".');
+        }
       }
     }
   }
   if (s.discountCodes !== undefined) {
+    const discountCodes = new Set<string>();
     if (!Array.isArray(s.discountCodes)) errors.push('"discountCodes" must be an array.');
     else {
       for (const d of s.discountCodes as unknown[]) {
         const code = d as Record<string, unknown>;
         if (!code || !isString(code.code) || !code.code) errors.push('Each discount needs a "code".');
-        if (code?.kind !== 'percent' && code?.kind !== 'freeShipping') {
-          errors.push('Discount "kind" must be "percent" or "freeShipping".');
+        if (code?.kind !== 'percent' && code?.kind !== 'fixed' && code?.kind !== 'freeShipping') {
+          errors.push('Discount "kind" must be "percent", "fixed" or "freeShipping".');
+        }
+        if (code?.kind === 'fixed' && (!isFiniteNumber(code.value) || code.value <= 0)) {
+          errors.push(`Discount "${code?.code}": the amount off must be more than zero.`);
+        }
+        if (code?.minSubtotal !== undefined && (!isFiniteNumber(code.minSubtotal) || code.minSubtotal < 0)) {
+          errors.push(`Discount "${code?.code}": the minimum spend must be zero or more.`);
+        }
+        for (const key of ['startsAt', 'endsAt'] as const) {
+          const date = code?.[key];
+          if (date !== undefined && date !== '' && (!isString(date) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(date)))) {
+            errors.push(`Discount "${code?.code}": dates must look like 2027-01-31.`);
+          }
+        }
+        if (isString(code?.startsAt) && isString(code?.endsAt) && code.startsAt && code.endsAt && code.startsAt > code.endsAt) {
+          errors.push(`Discount "${code.code}" ends before it starts.`);
+        }
+        if (code?.collection !== undefined && !isString(code.collection)) {
+          errors.push(`Discount "${code?.code}": "collection" must be a collection handle.`);
+        }
+        if (isString(code?.code)) {
+          const key = code.code.trim().toLowerCase();
+          if (discountCodes.has(key)) errors.push(`Discount code "${code.code}" is listed twice.`);
+          discountCodes.add(key);
         }
         if (code?.kind === 'percent' && (!isFiniteNumber(code.value) || code.value <= 0 || code.value > 100)) {
           errors.push(`Discount "${code?.code}": percent value must be between 1 and 100.`);
@@ -1113,7 +1246,9 @@ export function validateSettings(input: unknown): string[] {
     if (typeof social !== 'object' || social === null) errors.push('"social" must be an object.');
     else {
       for (const [k, v] of Object.entries(social)) {
-        if (v !== undefined && !isString(v)) errors.push(`social.${k} must be a string URL.`);
+        if (!SOCIAL_KEYS.has(k)) errors.push(`Unknown social profile "${k}".`);
+        else if (v !== undefined && !isString(v)) errors.push(`social.${k} must be a string URL.`);
+        else if (isString(v) && v.trim() && !isHttpsUrl(v.trim())) errors.push(`social.${k} must be an https:// URL.`);
       }
     }
   }
@@ -1131,6 +1266,9 @@ export function validateSettings(input: unknown): string[] {
       if (!allowed.has(k)) errors.push(`Unknown ${groupKey} field "${k}".`);
       else if (!isString(v)) errors.push(`${groupKey}.${k} must be a string.`);
       else if (v.length > 2000) errors.push(`${groupKey}.${k} is too long.`);
+      else if (k.endsWith('Href') && !isSafeHref(v.trim())) {
+        errors.push(`${groupKey}.${k} must start with "/" or "https://".`);
+      }
     }
   }
   if (s.story !== undefined) {
@@ -1173,7 +1311,8 @@ export function validateSettings(input: unknown): string[] {
     if (typeof features !== 'object' || features === null) errors.push('"features" must be an object.');
     else {
       for (const [k, v] of Object.entries(features)) {
-        if (typeof v !== 'boolean') errors.push(`features.${k} must be true or false.`);
+        if (!FEATURE_KEYS.has(k)) errors.push(`Unknown feature "${k}".`);
+        else if (typeof v !== 'boolean') errors.push(`features.${k} must be true or false.`);
       }
     }
   }
@@ -1211,7 +1350,7 @@ export function validateSettings(input: unknown): string[] {
       // an absolute https:// URL or a same-origin path — never javascript:.
       if (isString(analytics.scriptUrl) && analytics.scriptUrl) {
         const url = analytics.scriptUrl.trim();
-        if (!url.startsWith('https://') && !url.startsWith('/')) {
+        if (!isHttpsUrl(url) && !isOwnPath(url)) {
           errors.push('"analytics.scriptUrl" must be an https:// URL or a path starting with "/".');
         }
       }
@@ -1233,7 +1372,7 @@ export function validateSettings(input: unknown): string[] {
         if (k === 'enabled' || k === 'copyAssist') {
           if (typeof v !== 'boolean') errors.push(`"ai.${k}" must be true or false.`);
         } else if (k === 'model') {
-          if (!AI_MODELS.includes(v as AiModel)) {
+          if (!AI_MODELS.includes(v as AiModel) && !Object.hasOwn(LEGACY_AI_MODELS, String(v))) {
             errors.push(`"ai.model" must be one of: ${AI_MODELS.join(', ')}.`);
           }
         } else if (k === 'suggestions') {
@@ -1263,21 +1402,23 @@ export function validateSettings(input: unknown): string[] {
           if (!PAYMENT_PROVIDERS.includes(v as PaymentProvider)) {
             errors.push(`"checkout.provider" must be one of: ${PAYMENT_PROVIDERS.join(', ')}.`);
           }
-        } else if (k === 'expressCheckout') {
-          if (typeof v !== 'boolean') errors.push('"checkout.expressCheckout" must be true or false.');
-        } else if (k === 'taxRatePercent' || k === 'shippingFlatRate') {
+        } else if (CHECKOUT_FLAGS.includes(k)) {
+          if (typeof v !== 'boolean') errors.push(`"checkout.${k}" must be true or false.`);
+        } else if (k === 'shippingZones') {
+          errors.push(...shippingZoneProblems(v));
+        } else if (CHECKOUT_AMOUNTS.includes(k)) {
           if (!isFiniteNumber(v) || v < 0) errors.push(`"checkout.${k}" must be zero or more.`);
           else if (k === 'taxRatePercent' && v > 100) errors.push('"checkout.taxRatePercent" must be 100 or less.');
         } else if (k === 'paymentLinkUrl') {
           if (!isString(v)) errors.push('"checkout.paymentLinkUrl" must be a string.');
           // Buyers are redirected here with one click, so refuse anything that
           // isn't a plain https:// destination — no javascript:, no data:.
-          else if (v && !/^https:\/\/\S+$/.test(v.trim())) {
+          else if (v && !isHttpsUrl(v.trim())) {
             errors.push('"checkout.paymentLinkUrl" must be an https:// URL.');
           }
-        } else if (k === 'instructions') {
-          if (!isString(v)) errors.push('"checkout.instructions" must be a string.');
-          else if (v.length > 2000) errors.push('"checkout.instructions" is too long.');
+        } else if (CHECKOUT_TEXTS.includes(k)) {
+          if (!isString(v)) errors.push(`"checkout.${k}" must be a string.`);
+          else if (v.length > 2000) errors.push(`"checkout.${k}" is too long.`);
         } else {
           errors.push(`Unknown checkout field "${k}".`);
         }
@@ -1322,6 +1463,9 @@ export function validateSettings(input: unknown): string[] {
           if (typeof v !== 'boolean') errors.push('"consent.enabled" must be true or false.');
         } else if (!isString(v)) errors.push(`consent.${k} must be a string.`);
         else if (v.length > 2000) errors.push(`consent.${k} is too long.`);
+        else if (k === 'policyHref' && !isSafeHref(v.trim())) {
+          errors.push('"consent.policyHref" must start with "/" or "https://".');
+        }
       }
     }
   }

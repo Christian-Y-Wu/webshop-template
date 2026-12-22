@@ -3,7 +3,6 @@ import { siteConfig } from '@/config/site';
 import { hasSocialProof } from '@/lib/social-proof';
 import { compactNumber } from '@/lib/utils';
 
-export const runtime = 'edge';
 export const alt = `${siteConfig.name} — ${siteConfig.tagline}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = 'image/png';

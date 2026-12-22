@@ -24,8 +24,7 @@ export function AnnouncementBar() {
       <div className="container-page flex h-10 items-center justify-between gap-4 text-xs">
         {/* Left: countdown (desktop) */}
         <div className="hidden w-72 items-center gap-2 whitespace-nowrap text-canvas/70 md:flex">
-          <span className="tracking-wide">{siteConfig.countdownLabel}</span>
-          <Countdown to={siteConfig.countdownTo} className="text-canvas" />
+          <Countdown to={siteConfig.countdownTo} label={siteConfig.countdownLabel} className="text-canvas" />
         </div>
 
         {/* Center: rotating message */}
@@ -75,8 +74,8 @@ export function AnnouncementBar() {
           <Link href="/pages/shipping" className="transition-colors hover:text-canvas">
             Shipping
           </Link>
-          <Link href="/account" className="transition-colors hover:text-canvas">
-            Track order
+          <Link href="/pages/contact" className="transition-colors hover:text-canvas">
+            Contact
           </Link>
         </div>
       </div>

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
 import { Heart, Menu, Search, ShoppingBag, User } from 'lucide-react';
 import { mainNav } from '@/config/navigation';
 import { siteConfig } from '@/config/site';
@@ -15,7 +15,7 @@ import { useUI } from '@/components/providers/ui-provider';
 import { cn } from '@/lib/utils';
 
 export function Header() {
-  const { cartCount, wishlist, hydrated } = useStore();
+  const { cartCount, wishlist, hydrated, t } = useStore();
   const { openOverlay } = useUI();
   const [scrolled, setScrolled] = useState(false);
   const [activeMega, setActiveMega] = useState<number | null>(null);
@@ -44,7 +44,7 @@ export function Header() {
             <button
               onClick={() => openOverlay('menu')}
               className="btn-ghost -ml-2 lg:hidden"
-              aria-label="Open menu"
+              aria-label={t('nav.menu')}
             >
               <Menu size={22} />
             </button>
@@ -79,15 +79,17 @@ export function Header() {
             <button
               onClick={() => openOverlay('search')}
               className="btn-ghost px-2.5"
-              aria-label={siteConfig.name + ' search'}
+              aria-label={t('nav.search')}
             >
               <Search size={20} />
             </button>
-            <Link href="/account" className="btn-ghost hidden px-2.5 sm:inline-flex" aria-label="Account">
-              <User size={20} />
-            </Link>
+            {siteConfig.features.accounts && (
+              <Link href="/account" className="btn-ghost hidden px-2.5 sm:inline-flex" aria-label={t('nav.account')}>
+                <User size={20} />
+              </Link>
+            )}
             {siteConfig.features.wishlist && (
-              <Link href="/account/wishlist" className="btn-ghost relative hidden px-2.5 sm:inline-flex" aria-label="Wishlist">
+              <Link href="/wishlist" className="btn-ghost relative hidden px-2.5 sm:inline-flex" aria-label={t('nav.wishlist')}>
                 <Heart size={20} />
                 {hydrated && wishlist.length > 0 && (
                   <span className="absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold text-accent-ink">
@@ -99,7 +101,7 @@ export function Header() {
             <button
               onClick={() => openOverlay('cart')}
               className="btn-ghost relative px-2.5"
-              aria-label={`Cart, ${cartCount} items`}
+              aria-label={`${t('nav.cart')} (${cartCount})`}
             >
               <ShoppingBag size={20} />
               {hydrated && cartCount > 0 && (

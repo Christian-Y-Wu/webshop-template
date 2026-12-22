@@ -21,6 +21,8 @@ interface Item {
   done?: boolean;
   href?: string;
   external?: boolean;
+  /** Offer “Send a test” next to it. */
+  test?: boolean;
 }
 
 interface Group {
@@ -91,6 +93,25 @@ function buildGroups(c: AdminConfig): Group[] {
           external: true,
         },
         {
+          id: 'accounts',
+          label: 'Customer accounts decided',
+          detail: e.features.accounts
+            ? 'Accounts are on, and they are a demo: they live in each visitor’s browser, without passwords. Switch them off under Features, or connect a real sign-in service first.'
+            : 'Off: people check out as guests, and nobody has to remember a password.',
+          done: !e.features.accounts,
+          href: '/admin#features',
+        },
+        {
+          id: 'withdrawal',
+          label: 'EU withdrawal form',
+          detail: e.features.withdrawalForm
+            ? 'On, with a link in the footer. Try it once and check that the message reaches you.'
+            : 'Off. Shops selling online to consumers in the EU have had to offer one since 19 June 2026.',
+          done: e.features.withdrawalForm,
+          href: '/pages/withdraw',
+          external: true,
+        },
+        {
           id: 'trust-honest',
           label: 'Trust numbers are honest',
           detail: 'The rating and review counts are demo placeholders — set them to your real numbers or zero. Fabricated social proof is illegal in many markets.',
@@ -121,6 +142,13 @@ function buildGroups(c: AdminConfig): Group[] {
           detail: 'The homepage hero should sell your product, not a demo sweater.',
           done: c.customProducts.some((p) => p.slug === e.featuredProductSlug),
           href: '/admin#mode',
+        },
+        {
+          id: 'reviews-real',
+          label: 'Reviews come from customers',
+          detail: 'Reviews on the demo products are samples and never appear on yours. Add real ones on the product as they arrive.',
+          done: hasOwnProducts && e.hideDemoCatalog,
+          href: '/admin/products',
         },
         {
           id: 'photos',
@@ -156,12 +184,41 @@ function buildGroups(c: AdminConfig): Group[] {
           href: '/checkout',
           external: true,
         },
+        ...(provider === 'stripe'
+          ? [
+              {
+                id: 'stripe-webhook',
+                label: 'Stripe tells the store about payments',
+                detail: c.meta.stripeWebhookConfigured
+                  ? 'STRIPE_WEBHOOK_SECRET is set. Paid orders are mailed to you, also when the buyer closes the tab.'
+                  : 'In Stripe → Developers → Webhooks, add https://your-domain/api/webhooks/stripe with the events checkout.session.completed and checkout.session.async_payment_succeeded, and set STRIPE_WEBHOOK_SECRET. Until then, orders are only visible in Stripe.',
+                done: c.meta.stripeWebhookConfigured,
+                href: 'https://dashboard.stripe.com/webhooks',
+                external: true,
+              },
+            ]
+          : []),
+        {
+          id: 'customer-mail',
+          label: 'Buyers get an order confirmation',
+          detail: !e.checkout.customerEmails
+            ? 'Switched off under Payments & checkout. In the EU a buyer must get a confirmation they can keep, so make sure your provider sends one.'
+            : c.meta.customerMailConfigured
+              ? 'Sent from your own address, in the language they shopped in.'
+              : 'Verify your domain at Resend, then set RESEND_API_KEY and CONTACT_FROM_EMAIL (an address on that domain).',
+          done: e.checkout.customerEmails && c.meta.customerMailConfigured,
+          href: '/admin#payments',
+        },
         {
           id: 'tax-shipping',
           label: 'Shipping and tax match reality',
-          detail: `Currently ${e.checkout.shippingFlatRate} ${e.defaultCurrency} shipping below ${e.freeShippingThreshold}, and ${
-            e.checkout.taxRatePercent
-          }% estimated tax. Both are template defaults — check them against what you actually charge.`,
+          detail: `Currently ${
+            e.checkout.shippingZones.length
+              ? `${e.checkout.shippingZones.length} shipping zone${e.checkout.shippingZones.length > 1 ? 's' : ''}`
+              : `${e.checkout.shippingFlatRate} ${e.defaultCurrency} shipping to every country below ${e.freeShippingThreshold}`
+          }, and ${e.checkout.taxRatePercent}% tax ${
+            e.checkout.pricesIncludeTax ? 'already inside your prices' : 'added on top'
+          }. Selling to consumers in the EU or UK? Prices must include the tax.`,
           href: '/admin#payments',
         },
         {
@@ -213,6 +270,7 @@ function buildGroups(c: AdminConfig): Group[] {
             ? `Delivering via ${c.meta.notificationChannels.join(' + ')}. Send yourself a test message to confirm.`
             : 'Set RESEND_API_KEY + CONTACT_TO_EMAIL (or NOTIFY_WEBHOOK_URL) in your host’s environment. Until you do, the contact form and newsletter sign-ups are only logged server-side — customer messages will be lost.',
           done: c.meta.notificationsConfigured,
+          test: true,
         },
         {
           id: 'test-message',
@@ -288,8 +346,20 @@ function buildGroups(c: AdminConfig): Group[] {
         {
           id: 'admin-pw',
           label: 'Strong admin password (12+ chars)',
-          detail: 'ADMIN_PASSWORD protects this studio. Longer is better; a passphrase is ideal.',
-          done: c.meta.adminPasswordLength >= 12,
+          detail: c.meta.adminPasswordWeak
+            ? 'ADMIN_PASSWORD is shorter than 12 characters. A deployed store refuses to open the studio with it.'
+            : 'ADMIN_PASSWORD protects this studio. Use one you use nowhere else.',
+          done: !c.meta.adminPasswordWeak,
+        },
+        {
+          id: 'webhook-signed',
+          label: 'Outgoing webhook signed',
+          detail: !c.meta.notificationChannels.includes('webhook')
+            ? 'No webhook in use, so there is nothing to sign.'
+            : c.meta.webhookSigned
+              ? 'Posts to your webhook carry a signature. Have the receiving end check X-Webhook-Signature.'
+              : 'Set NOTIFY_WEBHOOK_SECRET so the receiving end can tell your store’s orders from somebody else’s.',
+          done: !c.meta.notificationChannels.includes('webhook') || c.meta.webhookSigned,
         },
         {
           id: 'https',
@@ -309,6 +379,34 @@ function buildGroups(c: AdminConfig): Group[] {
       ],
     },
   ];
+}
+
+/** Sends a marked test through every channel an order would take. */
+function TestMessage() {
+  const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'failed'>('idle');
+
+  async function send() {
+    setState('busy');
+    try {
+      const res = await fetch('/api/admin/test-notification', { method: 'POST' });
+      const data = await res.json();
+      setState(res.ok && data.delivered ? 'sent' : 'failed');
+    } catch {
+      setState('failed');
+    }
+  }
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-3 text-xs" role="status">
+      <button type="button" onClick={send} disabled={state === 'busy'} className="btn-outline px-4 py-1.5 text-xs">
+        {state === 'busy' ? 'Sending…' : 'Send a test'}
+      </button>
+      {state === 'sent' && <span className="text-success">Sent. It should be in your inbox within a minute.</span>}
+      {state === 'failed' && (
+        <span className="text-sale">Nobody accepted it. Check the keys, and the server log for the reason.</span>
+      )}
+    </div>
+  );
 }
 
 const STORAGE_KEY = 'aura:launch-checklist';
@@ -400,6 +498,7 @@ export function LaunchChecklist({ config }: { config: AdminConfig }) {
                       )}
                     </p>
                     <p className="mt-0.5 text-xs leading-relaxed text-ink-muted">{item.detail}</p>
+                    {item.test && item.done && <TestMessage />}
                   </div>
                   {item.href && (
                     <Link

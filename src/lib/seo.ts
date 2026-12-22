@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import { siteConfig } from '@/config/site';
 import { siteUrl } from '@/lib/site-url';
+import { startingPrice, priceFor } from '@/lib/data/products';
+import { hasSampleReviews } from '@/lib/data/reviews';
+import { isHttpsUrl } from '@/lib/security/urls';
 import type { Product } from '@/lib/types';
 
 const BASE = siteUrl;
@@ -36,7 +39,7 @@ export function buildMetadata({
       url,
       siteName: siteConfig.name,
       images: ogImages,
-      locale: 'en_US',
+      locale: siteConfig.currencies.find((c) => c.code === siteConfig.defaultCurrency)?.locale?.replace('-', '_') ?? 'en_US',
     },
     twitter: {
       card: 'summary_large_image',
@@ -58,7 +61,8 @@ export function organizationJsonLd() {
     url: BASE,
     email: siteConfig.email,
     telephone: siteConfig.phone,
-    sameAs: Object.values(siteConfig.social),
+    // Real profiles only: a bare https://instagram.com is the placeholder.
+    sameAs: Object.values(siteConfig.social).filter((url) => isHttpsUrl(url) && new URL(url).pathname.length > 1),
   };
 }
 
@@ -76,27 +80,44 @@ export function websiteJsonLd() {
   };
 }
 
+/** Absolute addresses of a product's real photos. Placeholders have none. */
+export function productImages(product: Product): string[] {
+  return product.images.flatMap((image) => (image.src ? [new URL(image.src, BASE).href] : []));
+}
+
 export function productJsonLd(product: Product) {
-  const inStock = product.stock > 0;
+  const url = `${BASE}/products/${product.slug}`;
+  const images = productImages(product);
+  const { varies } = startingPrice(product);
+  const common = {
+    priceCurrency: siteConfig.defaultCurrency,
+    availability: product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+    itemCondition: 'https://schema.org/NewCondition',
+    url,
+  };
+
   return {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: product.title,
     description: product.description,
     sku: product.id,
+    ...(images.length > 0 ? { image: images } : {}),
     brand: { '@type': 'Brand', name: product.brand ?? siteConfig.name },
-    aggregateRating: {
-      '@type': 'AggregateRating',
-      ratingValue: product.rating.rating,
-      reviewCount: product.rating.count,
-    },
-    offers: {
-      '@type': 'Offer',
-      priceCurrency: 'USD',
-      price: product.price,
-      availability: inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-      url: `${BASE}/products/${product.slug}`,
-    },
+    // Only ratings somebody gave. Google drops the page's rich result — and may
+    // penalise the site — over stars that aren't there, and so should you.
+    ...(siteConfig.features.reviews && product.rating.count > 0 && !hasSampleReviews(product.id)
+      ? {
+          aggregateRating: {
+            '@type': 'AggregateRating',
+            ratingValue: product.rating.rating,
+            reviewCount: product.rating.count,
+          },
+        }
+      : {}),
+    offers: varies
+      ? product.sizes!.map((size) => ({ '@type': 'Offer', name: size, price: priceFor(product, size), ...common }))
+      : { '@type': 'Offer', price: product.price, ...common },
   };
 }
 

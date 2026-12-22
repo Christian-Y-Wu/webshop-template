@@ -35,7 +35,9 @@ export function NewsletterPopup() {
   // restart its 6s timer (and forget it already waited) every time some
   // other overlay opens and closes.
   const blockedRef = useRef(false);
-  blockedRef.current = overlay !== null || quickView !== null;
+  useEffect(() => {
+    blockedRef.current = overlay !== null || quickView !== null;
+  });
 
   useEffect(() => {
     if (!siteConfig.features.newsletterPopup) return;
@@ -156,7 +158,11 @@ export function NewsletterPopup() {
   );
 }
 
-/* ---- Recently-purchased social-proof toast ------------------------------- */
+/* ---- Recently-purchased social-proof toast -------------------------------
+   These people don't exist, and an invented purchase is a misleading claim in
+   most countries. So it is a demo effect only: once the store takes real
+   payments (any provider but "demo") the toast never appears, whatever the
+   feature switch says. */
 const PURCHASES = [
   { name: 'Emma', place: 'London', product: 'Aria Merino Sweater', seed: 'aria-1' },
   { name: 'Liam', place: 'New York', product: 'Orbit Leather Tote', seed: 'orbit-1' },
@@ -175,17 +181,18 @@ export function RecentlyPurchasedPopup() {
   // Read live inside the interval closure so the 22s cadence never resets,
   // instead of restarting the effect (and the timers) on every UI change.
   const suppressedRef = useRef(false);
-  suppressedRef.current = overlay !== null || quickView !== null || newsletterOpen;
+  useEffect(() => {
+    suppressedRef.current = overlay !== null || quickView !== null || newsletterOpen;
+  });
 
   useEffect(() => {
-    if (!siteConfig.features.recentlyPurchasedPopup) return;
+    if (!siteConfig.features.recentlyPurchasedPopup || siteConfig.checkout.provider !== 'demo') return;
 
     let shown = Number(sessionStorage.getItem(RECENTLY_PURCHASED_SESSION_KEY) ?? '0');
     if (shown >= RECENTLY_PURCHASED_MAX_PER_SESSION) return;
 
     let i = 0;
     let hideTimer: ReturnType<typeof setTimeout>;
-    let interval: ReturnType<typeof setInterval>;
 
     const show = () => {
       // Skip this tick (don't consume a "shown" credit) if a modal or the
@@ -204,7 +211,7 @@ export function RecentlyPurchasedPopup() {
     };
 
     const first = setTimeout(show, 12000);
-    interval = setInterval(show, 22000);
+    const interval = setInterval(show, 22000);
     return () => {
       clearTimeout(first);
       clearTimeout(hideTimer);
@@ -236,7 +243,7 @@ export function RecentlyPurchasedPopup() {
             </p>
             <p className="truncate text-xs text-ink-muted">purchased {p.product}</p>
             <p className="mt-0.5 flex items-center gap-1 text-[11px] text-success">
-              <ShoppingBag size={11} /> Verified · just now
+              <ShoppingBag size={11} aria-hidden /> Example · just now
             </p>
           </div>
         </motion.div>

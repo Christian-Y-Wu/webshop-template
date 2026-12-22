@@ -23,9 +23,7 @@ export function PromoBanner() {
                 Up to 40% off a curated selection of warm-weather essentials. Thoughtful pieces, considered prices — for a limited time only.
               </p>
 
-              <div className="mt-8">
-                <Countdown to={siteConfig.countdownTo} variant="boxed" />
-              </div>
+              <Countdown to={siteConfig.countdownTo} variant="boxed" className="mt-8" />
 
               <div className="mt-8 flex flex-wrap gap-3">
                 <Link href="/collections/summer" className="btn bg-canvas px-8 py-4 text-ink hover:bg-accent hover:text-accent-ink">

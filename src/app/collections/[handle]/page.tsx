@@ -12,8 +12,11 @@ export function generateStaticParams() {
   return collections.map((c) => ({ handle: c.handle }));
 }
 
-export function generateMetadata({ params }: { params: { handle: string } }): Metadata {
-  const collection = getCollection(params.handle);
+type PageProps = { params: Promise<{ handle: string }> };
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { handle } = await params;
+  const collection = getCollection(handle);
   if (!collection) return buildMetadata({ title: 'Collection not found' });
   return buildMetadata({
     title: collection.title,
@@ -22,8 +25,9 @@ export function generateMetadata({ params }: { params: { handle: string } }): Me
   });
 }
 
-export default function CollectionPage({ params }: { params: { handle: string } }) {
-  const collection = getCollection(params.handle);
+export default async function CollectionPage({ params }: PageProps) {
+  const { handle } = await params;
+  const collection = getCollection(handle);
   if (!collection) notFound();
 
   const products = getProductsByCollection(collection.handle);

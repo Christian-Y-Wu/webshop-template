@@ -1,86 +1,113 @@
 import type { Metadata } from 'next';
-import { Download, RotateCcw, Truck } from 'lucide-react';
-import { buildMetadata } from '@/lib/seo';
+import Link from 'next/link';
+import { Mail, RotateCcw } from 'lucide-react';
 import { AccountShell } from '@/components/account/account-shell';
 import { MediaImage } from '@/components/ui/media-image';
+import { siteConfig } from '@/config/site';
+import { encodeCart } from '@/lib/cart-link';
+import { getProduct, priceFor } from '@/lib/data/products';
+import { baseCurrency, formatMoney } from '@/lib/utils';
+import { buildMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = buildMetadata({ title: 'Orders', path: '/account/orders', noIndex: true });
 
-const orders = [
+/* ==========================================================================
+   ORDERS — the template keeps none (they live at your payment provider and in
+   your inbox), so a real store gets directions instead of a list. In demo mode
+   the page shows what it looks like with orders in it, and says they're samples.
+   ========================================================================== */
+
+const SAMPLES = [
   {
-    id: 'AUR-10428',
-    date: 'Jun 24, 2026',
+    id: 'SAMPLE-2',
+    date: 'June 24, 2026',
     status: 'In transit',
     tone: 'bg-highlight/25 text-ink',
-    total: '$394.00',
     items: [
-      { title: 'Aria Merino Sweater', meta: 'Oat · M', seed: 'aria-1' },
-      { title: 'Orbit Leather Tote', meta: 'Tan', seed: 'orbit-1' },
-      { title: 'Lumen Soy Candle', meta: 'Cedar & Amber', seed: 'lumen-1' },
+      { slug: 'aria-merino-sweater', color: 'Oat', size: 'M', quantity: 1 },
+      { slug: 'lumen-soy-candle', color: undefined, size: undefined, quantity: 2 },
     ],
   },
   {
-    id: 'AUR-10390',
-    date: 'Jun 02, 2026',
-    status: 'Delivered',
-    tone: 'bg-success/12 text-success',
-    total: '$148.00',
-    items: [{ title: 'Solstice Slip Dress', meta: 'Champagne · S', seed: 'solstice-1' }],
-  },
-  {
-    id: 'AUR-10233',
+    id: 'SAMPLE-1',
     date: 'May 11, 2026',
     status: 'Delivered',
     tone: 'bg-success/12 text-success',
-    total: '$86.00',
-    items: [{ title: 'Terra Stoneware Vase', meta: 'Sand', seed: 'terra-1' }],
+    items: [{ slug: 'terra-stoneware-vase', color: undefined, size: undefined, quantity: 1 }],
   },
 ];
 
 export default function OrdersPage() {
+  if (siteConfig.checkout.provider !== 'demo') {
+    return (
+      <AccountShell title="Orders" description="Everything about an order is in its confirmation email.">
+        <div className="rounded-card border border-line bg-surface p-6">
+          <p className="flex items-start gap-3 text-ink-soft">
+            <Mail size={20} className="mt-0.5 shrink-0 text-accent" aria-hidden />
+            Look for the email with your order number. Can’t find it, or want to know where your parcel is? Write to us
+            and we’ll look it up.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <Link href="/pages/contact" className="btn-primary">Contact us</Link>
+            {siteConfig.features.withdrawalForm && (
+              <Link href="/pages/withdraw" className="btn-outline">Withdraw from a purchase</Link>
+            )}
+          </div>
+        </div>
+      </AccountShell>
+    );
+  }
+
+  const orders = SAMPLES.map((order) => {
+    const items = order.items.flatMap((i) => {
+      const product = getProduct(i.slug);
+      return product ? [{ ...i, product }] : [];
+    });
+    return { ...order, items, total: items.reduce((sum, i) => sum + priceFor(i.product, i.size) * i.quantity, 0) };
+  }).filter((order) => order.items.length > 0);
+
   return (
-    <AccountShell title="Order history" description="Track, return or reorder your past purchases.">
+    <AccountShell title="Orders" description="Sample orders: this store is in demo mode.">
       <div className="space-y-5">
         {orders.map((order) => (
           <div key={order.id} className="overflow-hidden rounded-card border border-line bg-surface">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-muted/50 px-5 py-4">
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
-                <span>
-                  <span className="text-ink-muted">Order </span>
-                  <span className="font-medium text-ink">#{order.id}</span>
-                </span>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-muted/50 px-5 py-4 text-sm">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
+                <span className="font-medium text-ink">{order.id}</span>
                 <span className="text-ink-muted">{order.date}</span>
-                <span className="font-medium text-ink">{order.total}</span>
+                <span className="font-medium text-ink">{formatMoney(order.total, baseCurrency)}</span>
               </div>
               <span className={`badge ${order.tone}`}>{order.status}</span>
             </div>
-
-            <div className="divide-y divide-line px-5">
-              {order.items.map((item) => (
-                <div key={item.title} className="flex items-center gap-4 py-4">
+            <ul className="divide-y divide-line px-5">
+              {order.items.map(({ product, color, size, quantity }) => (
+                <li key={product.id} className="flex items-center gap-4 py-4">
                   <div className="relative h-16 w-14 shrink-0 overflow-hidden rounded-lg">
-                    <MediaImage seed={item.seed} alt={item.title} monogram={false} sizes="56px" />
+                    <MediaImage
+                      seed={product.images[0].seed}
+                      src={product.images[0].src}
+                      alt=""
+                      monogram={false}
+                      sizes="56px"
+                    />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-ink">{item.title}</p>
-                    <p className="text-xs text-ink-muted">{item.meta}</p>
+                    <Link href={`/products/${product.slug}`} className="text-sm font-medium text-ink hover:text-accent">
+                      {quantity > 1 && `${quantity} × `}
+                      {product.title}
+                    </Link>
+                    <p className="text-xs text-ink-muted">{[color, size].filter(Boolean).join(' · ')}</p>
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
-
-            <div className="flex flex-wrap gap-3 border-t border-line px-5 py-4">
-              {order.status === 'In transit' && (
-                <button className="btn-outline gap-2 px-4 py-2 text-sm">
-                  <Truck size={15} /> Track order
-                </button>
-              )}
-              <button className="btn-outline gap-2 px-4 py-2 text-sm">
-                <RotateCcw size={15} /> {order.status === 'Delivered' ? 'Return or exchange' : 'Reorder'}
-              </button>
-              <button className="btn-ghost gap-2 px-4 py-2 text-sm">
-                <Download size={15} /> Invoice
-              </button>
+            </ul>
+            <div className="border-t border-line px-5 py-4">
+              <Link
+                href={`/cart?items=${encodeCart(order.items.map((i) => ({ ...i, slug: i.product.slug })))}`}
+                className="btn-outline gap-2 px-4 py-2 text-sm"
+              >
+                <RotateCcw size={15} aria-hidden /> Order again
+              </Link>
             </div>
           </div>
         ))}

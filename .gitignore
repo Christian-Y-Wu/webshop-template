@@ -32,3 +32,6 @@ yarn-error.log*
 .vscode/*
 !.vscode/extensions.json
 .idea
+
+# Admin Studio: earlier versions of the settings and products
+/.studio/

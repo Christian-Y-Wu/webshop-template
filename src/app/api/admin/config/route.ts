@@ -1,22 +1,20 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin, writesAllowed } from '@/lib/admin/auth';
-import {
-  PAYMENT_PROVIDER_CATALOG,
-  validateSettings,
-  type StoreSettings,
-} from '@/config/settings-schema';
+import { passwordTooWeak, requireAdmin, writesAllowed } from '@/lib/admin/auth';
+import { settingsProblems } from '@/lib/admin/check-save';
+import { readStoreFile, writeStoreFile } from '@/lib/admin/store-files';
+import { PAYMENT_PROVIDER_CATALOG, type StoreSettings } from '@/config/settings-schema';
 import { missingEnvVars } from '@/lib/payments';
 import { applyStoreSettings, siteDefaults } from '@/config/site';
 import { demoCatalog } from '@/lib/data/products';
 import { collections } from '@/lib/data/collections';
 import type { Product } from '@/lib/types';
 import {
+  customerMailConfigured,
   emailConfigured,
   notificationsConfigured,
   webhookConfigured,
 } from '@/lib/notify';
+import { readJson } from '@/lib/security/request';
 import { resolveSiteUrl } from '@/lib/site-url';
 
 /* ==========================================================================
@@ -32,23 +30,15 @@ import { resolveSiteUrl } from '@/lib/site-url';
 // Never statically optimise this route — auth and file state are per-request.
 export const dynamic = 'force-dynamic';
 
-const SETTINGS_PATH = path.join(process.cwd(), 'src', 'config', 'store-settings.json');
-const PRODUCTS_PATH = path.join(process.cwd(), 'src', 'lib', 'data', 'custom-products.json');
-
-async function readJson<T>(file: string, fallback: T): Promise<T> {
-  try {
-    return JSON.parse(await readFile(file, 'utf8')) as T;
-  } catch {
-    return fallback;
-  }
-}
+/** A big catalogue of texts, not a big file: images are links. */
+const MAX_SETTINGS = 512 * 1024;
 
 export async function GET(req: NextRequest) {
   const denied = await requireAdmin(req);
   if (denied) return NextResponse.json({ error: denied.error }, { status: denied.status });
 
-  const settings = await readJson<StoreSettings>(SETTINGS_PATH, {});
-  const customProducts = await readJson<Product[]>(PRODUCTS_PATH, []);
+  const settings = await readStoreFile<StoreSettings>('settings', {});
+  const customProducts = await readStoreFile<Product[]>('products', []);
   const effective = applyStoreSettings(siteDefaults, settings);
 
   return NextResponse.json({
@@ -75,7 +65,14 @@ export async function GET(req: NextRequest) {
           process.env.VERCEL_PROJECT_PRODUCTION_URL ||
           process.env.VERCEL_URL,
       ),
-      adminPasswordLength: (process.env.ADMIN_PASSWORD ?? '').length,
+      /** Shorter than the studio accepts on a public address. */
+      adminPasswordWeak: passwordTooWeak(),
+      /** Stripe can tell the store an order was paid. */
+      stripeWebhookConfigured: Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim()),
+      /** The store can write to its customers (verified sender). */
+      customerMailConfigured: customerMailConfigured(),
+      /** Outgoing webhook posts are signed. */
+      webhookSigned: Boolean(process.env.NOTIFY_WEBHOOK_SECRET?.trim()),
       // Whether contact-form and newsletter submissions have anywhere to go.
       // Surfaced in the Launch Checklist — a live store whose contact form
       // drops messages is the kind of thing you find out about too late.
@@ -96,31 +93,15 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: 'read_only' }, { status: 403 });
   }
 
-  const body = await req.json().catch(() => null);
-  const settings = body?.settings as StoreSettings | undefined;
-  const problems = validateSettings(settings);
+  const parsed = await readJson(req, MAX_SETTINGS);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status });
 
-  if (settings && problems.length === 0) {
-    // Cross-check: the featured product must exist in the resulting catalogue.
-    const customProducts = await readJson<Product[]>(PRODUCTS_PATH, []);
-    const effective = applyStoreSettings(siteDefaults, settings);
-    const slugs = new Set([
-      ...customProducts.map((p) => p.slug),
-      ...(effective.hideDemoCatalog ? [] : demoCatalog.map((p) => p.slug)),
-    ]);
-    if (slugs.size === 0) {
-      problems.push('Cannot hide the demo catalogue while you have no products of your own.');
-    } else if (!slugs.has(effective.featuredProductSlug)) {
-      problems.push(
-        `featuredProductSlug "${effective.featuredProductSlug}" doesn't match any product in the resulting catalogue.`,
-      );
-    }
-  }
-
-  if (!settings || problems.length > 0) {
+  const { settings } = parsed.body;
+  const problems = settingsProblems(settings, await readStoreFile<Product[]>('products', []));
+  if (problems.length > 0) {
     return NextResponse.json({ error: 'invalid_settings', problems }, { status: 400 });
   }
 
-  await writeFile(SETTINGS_PATH, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
+  await writeStoreFile('settings', settings);
   return NextResponse.json({ ok: true });
 }

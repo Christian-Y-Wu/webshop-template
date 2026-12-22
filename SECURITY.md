@@ -6,22 +6,24 @@ hardening checklist before you take real customers' money.
 ## The security model in one paragraph
 
 The deployed storefront is **immutable and (almost) stateless**: products and
-configuration are compiled in at build time, there is no database, no runtime
-admin surface that can change the live site, and the only server code paths
-are the Stripe checkout session (`/api/checkout`) and the Admin Studio API
-(which refuses writes outside local development). What doesn't exist can't be
-hacked — that is the template's main defence.
+configuration are compiled in at build time, there is no database, and no
+runtime admin surface that can change the live site. What runs on the server
+is a short list of API routes — checkout, payment webhooks, the forms, the
+assistant and the studio (which refuses writes outside local development).
+What doesn't exist can't be hacked — that is the template's main defence.
 
 ## Admin Studio (`/admin`)
 
 | Property | How |
 | --- | --- |
-| **Off by default** | The studio only exists when `ADMIN_PASSWORD` is set. A fresh deploy exposes nothing. |
-| **Login protection** | Rate-limited (5 attempts / 15 min / IP), constant-time password comparison — no brute-forcing, no timing side channel. |
-| **Sessions** | Signed HMAC-SHA256 tokens in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` in production), 8-hour expiry. No session store to leak. Changing the password invalidates all sessions. |
-| **Route protection** | `src/middleware.ts` verifies the signature on every `/admin` request; API routes re-verify server-side. |
+| **Off by default** | The studio only exists when `ADMIN_PASSWORD` is set. A fresh deploy exposes nothing. In production a password under 12 characters keeps it off too. |
+| **Login protection** | Rate-limited per IP (5 attempts / 15 min) and for everybody together, so spreading guesses over many addresses doesn't help. Constant-time password comparison — no brute-forcing, no timing side channel. |
+| **Sessions** | Signed HMAC-SHA256 tokens in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` in production), 8-hour expiry. Signing out also ends a copied cookie, on that server instance. Changing the password invalidates all sessions; so does changing the optional `ADMIN_SESSION_SECRET`, which you should set if the password could be guessed from a leaked token. |
+| **Route protection** | `src/proxy.ts` verifies the signature on every `/admin` request; every API route verifies it again itself. |
+| **Injected scripts** | Every studio page has its own nonce in the Content-Security-Policy: a `<script>` that got into the page doesn't run. |
 | **CSRF** | Mutating admin APIs additionally require a same-origin `Origin` header. |
 | **Writes are dev-only** | Saving settings/products writes source files, which only works (and only makes sense) under `npm run dev` on your machine. A production deployment is **read-only by design** — even a stolen admin session cannot change the live store. |
+| **Saved data is checked** | Links must be a path on the store, `https:`, `mailto:` or `tel:`; photos `https:` or a file in `/public`; text has length limits. A spreadsheet import goes through the same check, and an export can't run as a formula in Excel. |
 | **Not indexed** | `robots.txt`, `X-Robots-Tag` and page metadata all exclude `/admin`. |
 
 **Intended workflow:** edit locally in the studio → the studio writes
@@ -46,25 +48,26 @@ platform's customer accounts). The rest of the account UI only consumes
 - Provider credentials are read from server env only and never serialised to
   the client. The Admin Studio is told *which* variables are missing, never
   their values.
-- **Totals are recomputed server-side.** Shipping, tax and the discount are
-  derived from the store's own settings in `src/lib/order-totals.ts` before a
-  payment is created — the request's own numbers are ignored.
-- Discount codes are re-validated against the store config, so a tampered
-  request can't invent one.
-- Client-supplied values are type-checked, clamped and capped (line count,
-  quantity, unit price) before anything is created.
-- The payment-link URL is validated as `https://` at save time — a settings
-  file can't turn the Pay button into a `javascript:` redirect.
-- PayPal orders are **captured** in `/api/checkout/return` before the buyer is
-  shown a success page; a re-submitted return URL is treated as already-paid
-  rather than double-charging.
-- **Known limitation (by design, documented in the README):** line-item
-  *prices* are trusted from the client because the template has no order
-  backend. Before selling at scale, price the cart server-side from your
-  product source of truth in `src/app/api/checkout/route.ts`. Until then, the
-  worst a tampered request can do is *overpay* or underpay for an order you
-  haven't fulfilled yet — always confirm amounts in your provider's dashboard
-  before shipping goods.
+- **No price is taken from the browser.** The request names products, options
+  and quantities; `src/lib/order/price-cart.ts` looks up title, price and stock
+  in the catalogue, and `src/lib/order-totals.ts` works out shipping, tax and
+  discount. Splitting a product over many lines doesn't get past its stock.
+- **Nobody is charged a total they haven't seen.** If the server's total differs
+  from the one on the buyer's screen, checkout stops and shows the new one.
+- Buyers are sent back to `NEXT_PUBLIC_SITE_URL`, never to whatever the `Host`
+  header says.
+- **Webhooks.** Stripe's are checked against `STRIPE_WEBHOOK_SECRET` over the
+  raw body. Mollie sends only an id, and the store asks Mollie about it with its
+  own key. Each payment is marked once its order is sent, so repeats are
+  harmless.
+- The thank-you page asks the provider whether the money came. Opening its
+  address by hand never says an order was paid.
+- The payment-link URL must be `https://`, so a settings file can't turn the Pay
+  button into a `javascript:` redirect.
+- PayPal orders are **captured** in `/api/checkout/return`, for the amount the
+  server set when it created them.
+- The order is kept by the provider and in your inbox; the store itself keeps no
+  customer data.
 
 ## AI assistant (`/api/chat`, `/api/admin/ai`)
 
@@ -81,7 +84,7 @@ leash.
 | **Admin generation is admin-only** | `/api/admin/ai` runs behind the same session + same-origin checks as every other admin mutation, and only ever returns text to the form. It writes nothing to disk. |
 | **Links are constrained** | The chat UI only linkifies same-site `/products`, `/collections` and `/pages` paths, so a model reply can't render an off-site link. |
 
-## Public forms (`/api/contact`, `/api/newsletter`)
+## Public forms (contact, newsletter, back-in-stock, withdrawal)
 
 Anything a stranger can POST to is treated as hostile input:
 
@@ -95,11 +98,18 @@ Anything a stranger can POST to is treated as hostile input:
 | **Fail closed, honestly** | If a delivery channel is configured but every attempt fails, the API returns an error and the form says so instead of claiming the message was sent. |
 | **No secrets to the client** | Provider keys live only in server env; the browser never sees where mail goes. |
 
-**Known limitation:** rate-limit counters are in-memory and per-instance, and
-`x-forwarded-for` is spoofable. This blunts casual abuse and accidental
-floods — it is not an authentication boundary. Back it with a shared store
-(Vercel KV, Upstash) if you scale to multiple instances or come under
-deliberate attack.
+Mail to an address somebody typed (a withdrawal receipt) has its own hourly
+limit per address and carries no links from the form, so the store can't be used to send
+spam to strangers.
+
+**The visitor's address** is read from the end of `x-forwarded-for` that the
+visitor can't write. Behind Cloudflare set `TRUSTED_PROXY=cloudflare`; behind
+two proxies, `TRUSTED_PROXY=2`.
+
+**Known limitation:** counters are in memory, per server instance. That stops a
+script and an accidental flood. Under deliberate attack, or on many instances,
+back `src/lib/rate-limit.ts` with a shared store (Upstash, Vercel KV), or use
+your host's firewall.
 
 ## Tracking & consent
 
@@ -115,10 +125,21 @@ deliberate attack.
 
 ## Platform headers
 
-`next.config.mjs` sends on every response:
-`X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`,
-`Referrer-Policy: strict-origin-when-cross-origin`, a restrictive
-`Permissions-Policy`, and `Strict-Transport-Security` (2 years).
+`next.config.ts` sends on every response:
+`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
+`Referrer-Policy: strict-origin-when-cross-origin`,
+`Cross-Origin-Opener-Policy: same-origin`, a restrictive `Permissions-Policy`,
+and `Strict-Transport-Security` (2 years). API answers are `no-store`.
+
+**Content-Security-Policy** (`src/lib/security/csp.ts`) comes in two versions:
+
+- *Storefront:* scripts, frames, forms and connections only to the store itself
+  and the analytics provider you chose. The pages are static files, so inline
+  scripts have to be allowed; what the policy does stop is loading a script from
+  elsewhere, and sending data elsewhere.
+- *Studio:* rendered per request, so every script needs that request's nonce.
+
+A chat widget, a review badge or another embed needs its host added there.
 
 ## Pre-launch hardening checklist
 
@@ -130,11 +151,15 @@ deliberate attack.
    `STRIPE_SECRET_KEY` in your host's dashboard, not in code.
 4. **Use Stripe test keys** until the day you launch; verify webhooks/orders
    in the Stripe dashboard before fulfilling anything.
-5. **Real auth before real accounts** — see "Customer accounts" above.
-6. **Server-side pricing before scale** — see "Checkout" above.
-7. Keep dependencies fresh: `npm audit` / `npm outdated` occasionally.
+5. **Real auth before real accounts** — or switch *Customer accounts* off under
+   Features. See above.
+6. **Set `STRIPE_WEBHOOK_SECRET` and `NOTIFY_WEBHOOK_SECRET`** if you use them.
+7. Run `npm run check` before you deploy. Keep dependencies fresh: `npm audit` / `npm outdated` occasionally.
 
 ## Reporting
 
-This is a template; if you find a security issue in it, please open a GitHub
-issue (or contact the maintainer privately for anything sensitive).
+Your store publishes `/.well-known/security.txt` with your support address, so
+people who find a problem know where to write.
+
+A hole in the template itself: please report it privately, under **Security →
+Report a vulnerability** on GitHub, rather than in a public issue.

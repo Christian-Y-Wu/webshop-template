@@ -1,78 +1,100 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { siteConfig } from '@/config/site';
+import { cleanText } from '@/lib/form-submission';
+import { roundMoney } from '@/lib/money';
+import { parseCustomer } from '@/lib/order/address';
+import { priceCart } from '@/lib/order/price-cart';
+import { orderReference } from '@/lib/order/reference';
 import { computeTotals } from '@/lib/order-totals';
-import { startCheckout, type OrderLine } from '@/lib/payments';
+import { paymentCookie } from '@/lib/payments/return-cookie';
+import { startCheckout } from '@/lib/payments';
+import { CHECKOUT_LIMIT, rateLimit } from '@/lib/rate-limit';
+import { fromStore, publicOrigin, readJson } from '@/lib/security/request';
+import type { DeliveryMethod } from '@/lib/shipping';
 
 /* ==========================================================================
    POST /api/checkout — hand the order to whichever payment provider the store
    has configured (Admin Studio → Payments & checkout).
 
    The route knows nothing about Stripe, PayPal or Mollie: it validates the
-   cart, recomputes the money server-side, and calls `startCheckout`. Changing
+   cart, works out the money server-side, and calls `startCheckout`. Changing
    provider is a setting; see src/lib/payments/index.ts.
 
-   What is trusted from the client: the titles and quantities in the cart.
-   What is NOT: shipping, tax, the discount, or the total. Those are all
-   recomputed here from the store's own settings, so a tampered request cannot
-   invent a discount or pay less than the listed price.
+   What is trusted from the client: which products, in which colour and size,
+   how many — and where to send them. What is NOT: any price. Titles, prices,
+   stock, shipping, tax and discounts are all looked up here.
 
-   Line prices are still taken from the client — this is a frontend template
-   with no order backend to look them up in (see README, "Connecting a real
-   backend"). Wiring `lines` to a server-side product lookup is the one change
-   that makes this route fully authoritative.
+   The browser also sends the total it showed the buyer. If the store's answer
+   is a different number — a price changed since the cart was filled — nobody
+   is charged: the buyer sees the new total and decides again.
    ========================================================================== */
 
-const MAX_LINES = 100;
-const MAX_QUANTITY = 99;
-const MAX_UNIT_PRICE = 100_000;
+export const dynamic = 'force-dynamic';
 
-function sanitizeLines(input: unknown): OrderLine[] {
-  if (!Array.isArray(input)) return [];
-  return input
-    .slice(0, MAX_LINES)
-    .map((raw): OrderLine | null => {
-      const line = raw as Record<string, unknown>;
-      const title = typeof line?.title === 'string' ? line.title.slice(0, 200) : '';
-      const price = typeof line?.price === 'number' && Number.isFinite(line.price) ? line.price : 0;
-      const quantity =
-        typeof line?.quantity === 'number' && Number.isInteger(line.quantity) ? line.quantity : 0;
-      if (!title || price <= 0 || price > MAX_UNIT_PRICE || quantity <= 0 || quantity > MAX_QUANTITY) {
-        return null;
-      }
-      return { title, price, quantity };
-    })
-    .filter((l): l is OrderLine => l !== null);
+function refuse(status: number, error: string, extra: Record<string, unknown> = {}, headers?: HeadersInit) {
+  return NextResponse.json({ error, ...extra }, { status, headers });
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => null);
-  const lines = sanitizeLines(body?.lines);
-  if (lines.length === 0) {
-    return NextResponse.json({ error: 'empty_cart' }, { status: 400 });
+  if (!fromStore(req, { strict: true })) return refuse(403, 'bad_origin');
+
+  const limit = rateLimit(CHECKOUT_LIMIT, req);
+  if (!limit.ok) return refuse(429, 'rate_limited', {}, { 'Retry-After': String(limit.retryAfterS) });
+
+  const parsed = await readJson(req);
+  if (!parsed.ok) return refuse(parsed.status, parsed.error);
+  const { body } = parsed;
+
+  const { checkout } = siteConfig;
+  if (checkout.paused) return refuse(503, 'paused', { message: checkout.pausedMessage });
+
+  const { lines, problems } = priceCart(body.lines);
+  if (problems.length > 0) return refuse(409, 'cart_changed', { problems });
+  if (lines.length === 0) return refuse(400, 'empty_cart');
+
+  const digital = lines.every((l) => l.digital);
+  const method: DeliveryMethod = digital
+    ? 'digital'
+    : body.method === 'pickup' && checkout.storePickup
+      ? 'pickup'
+      : 'ship';
+
+  const { customer, missing } = parseCustomer(body.customer, method);
+  if (missing.length > 0) return refuse(400, 'missing_details', { fields: missing });
+
+  const totals = computeTotals(lines, typeof body.discountCode === 'string' ? body.discountCode : undefined, {
+    country: customer.address?.country,
+    method,
+  });
+  if (!totals.shippingAvailable) return refuse(400, 'missing_details', { fields: ['country'] });
+  if (checkout.minimumOrder > 0 && totals.items < checkout.minimumOrder) {
+    return refuse(400, 'below_minimum', { minimum: checkout.minimumOrder });
   }
 
-  const totals = computeTotals(
-    lines,
-    typeof body?.discountCode === 'string' ? body.discountCode : undefined,
-  );
+  const shown = body.expectedTotal;
+  if (typeof shown === 'number' && roundMoney(shown, siteConfig.defaultCurrency) !== totals.total) {
+    return refuse(409, 'total_changed', { total: totals.total, discountProblem: totals.discountProblem });
+  }
 
-  const email =
-    typeof body?.customerEmail === 'string' &&
-    body.customerEmail.includes('@') &&
-    body.customerEmail.length <= 254
-      ? body.customerEmail
-      : undefined;
-
+  const locale = cleanText(body.locale, 8);
   const outcome = await startCheckout({
+    reference: orderReference(),
     lines,
-    ...totals,
-    customerEmail: email,
-    origin: req.nextUrl.origin,
+    totals,
+    currency: siteConfig.defaultCurrency,
+    method,
+    customer,
+    locale: siteConfig.languages.some((l) => l.code === locale) ? locale : siteConfig.defaultLanguage,
+    origin: publicOrigin(req),
   });
 
   switch (outcome.kind) {
-    case 'redirect':
-      return NextResponse.json({ url: outcome.url });
+    case 'redirect': {
+      const res = NextResponse.json({ url: outcome.url });
+      // Mollie sends the buyer back without saying which payment it was.
+      if (outcome.id && checkout.provider === 'mollie') res.cookies.set(paymentCookie('mollie', outcome.id));
+      return res;
+    }
 
     case 'placed':
       return NextResponse.json({
@@ -90,12 +112,14 @@ export async function POST(req: NextRequest) {
         error: 'not_configured',
         reason: outcome.reason,
         provider: outcome.provider,
-        missing: outcome.missing,
+        // Which keys are missing is the owner's business: shown while building
+        // the store, not to the public.
+        missing: process.env.NODE_ENV === 'production' ? [] : outcome.missing,
         currency: siteConfig.defaultCurrency,
       });
 
     case 'error':
     default:
-      return NextResponse.json({ error: 'provider_error', message: outcome.message }, { status: 502 });
+      return refuse(502, 'provider_error', { message: outcome.message });
   }
 }

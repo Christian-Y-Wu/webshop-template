@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ExternalLink, ListChecks, LogOut, Package, SlidersHorizontal, Wand2 } from 'lucide-react';
+import { ExternalLink, History, ListChecks, LogOut, Package, SlidersHorizontal, Wand2 } from 'lucide-react';
 import { siteConfig } from '@/config/site';
 import { cn } from '@/lib/utils';
 
@@ -11,6 +11,7 @@ const nav = [
   { label: 'Store settings', href: '/admin', icon: SlidersHorizontal },
   { label: 'Products', href: '/admin/products', icon: Package },
   { label: 'Launch checklist', href: '/admin/launch', icon: ListChecks },
+  { label: 'History', href: '/admin/history', icon: History },
 ];
 
 export function AdminShell({

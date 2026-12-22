@@ -1,52 +1,79 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { BadgeCheck, Camera, Image as ImageIcon, ThumbsUp, Video } from 'lucide-react';
+import { BadgeCheck, Image as ImageIcon, ThumbsUp, Video } from 'lucide-react';
+import { ReviewForm } from '@/components/product/review-form';
+import { useStore } from '@/components/providers/store-provider';
 import { StarRating } from '@/components/ui/star-rating';
 import { MediaImage } from '@/components/ui/media-image';
-import { getReviews, ratingBreakdown } from '@/lib/data/reviews';
+import { countStars, getReviews, hasSampleReviews, ratingBreakdown } from '@/lib/data/reviews';
 import { cn, compactNumber, formatDate } from '@/lib/utils';
 import type { Product } from '@/lib/types';
 
-const SORTS = ['Most helpful', 'Newest', 'Highest rated', 'Lowest rated'] as const;
+const SORTS = ['helpful', 'newest', 'highest', 'lowest'] as const;
+type Sort = (typeof SORTS)[number];
+
+/** Shown before "Show more". */
+const PAGE = 5;
 
 export function ProductReviews({ product }: { product: Product }) {
+  const { locale, t } = useStore();
+  const sample = hasSampleReviews(product.id);
   const all = useMemo(() => getReviews(product.id), [product.id]);
   const [filter, setFilter] = useState<number | null>(null);
-  const [sort, setSort] = useState<(typeof SORTS)[number]>('Most helpful');
+  const [sort, setSort] = useState<Sort>(sample ? 'helpful' : 'newest');
+  const [photosOnly, setPhotosOnly] = useState(false);
+  const [shown, setShown] = useState(PAGE);
   const [helpful, setHelpful] = useState<Record<string, boolean>>({});
 
-  const breakdown = ratingBreakdown(product.rating.rating, product.rating.count);
+  const breakdown = sample ? ratingBreakdown(product.rating.rating, product.rating.count) : countStars(all);
+  const hasPhotos = all.some((r) => r.hasImage);
 
   const reviews = useMemo(() => {
-    let list = filter ? all.filter((r) => Math.round(r.rating) === filter) : [...all];
+    const list = all.filter(
+      (r) => (!filter || Math.round(r.rating) === filter) && (!photosOnly || r.hasImage),
+    );
     switch (sort) {
-      case 'Newest':
+      case 'newest':
         list.sort((a, b) => +new Date(b.date) - +new Date(a.date));
         break;
-      case 'Highest rated':
+      case 'highest':
         list.sort((a, b) => b.rating - a.rating);
         break;
-      case 'Lowest rated':
+      case 'lowest':
         list.sort((a, b) => a.rating - b.rating);
         break;
       default:
         list.sort((a, b) => b.helpful - a.helpful);
     }
     return list;
-  }, [all, filter, sort]);
+  }, [all, filter, photosOnly, sort]);
+
+  if (all.length === 0) {
+    return (
+      <section id="reviews" className="mx-auto max-w-md scroll-mt-24">
+        <h2 className="text-center font-serif text-2xl">{t('reviews.none')}</h2>
+        <p className="mb-6 mt-2 text-center text-sm text-ink-muted">{t('reviews.noneBody')}</p>
+        <ReviewForm product={product} />
+      </section>
+    );
+  }
 
   return (
     <section id="reviews" className="scroll-mt-24">
       <div className="grid gap-10 lg:grid-cols-[340px_1fr] lg:gap-16">
         {/* Summary */}
         <div className="lg:sticky lg:top-24 lg:self-start">
-          <h2 className="font-serif text-2xl">Customer reviews</h2>
+          <h2 className="font-serif text-2xl">{t('reviews.title')}</h2>
           <div className="mt-4 flex items-end gap-4">
             <p className="font-serif text-5xl leading-none">{product.rating.rating.toFixed(1)}</p>
             <div className="pb-1">
               <StarRating rating={product.rating.rating} size={18} />
-              <p className="mt-1 text-sm text-ink-muted">Based on {compactNumber(product.rating.count)} reviews</p>
+              <p className="mt-1 text-sm text-ink-muted">
+                {product.rating.count === 1
+                  ? t('reviews.basedOnOne')
+                  : t('reviews.basedOn', { n: compactNumber(product.rating.count) })}
+              </p>
             </div>
           </div>
 
@@ -55,6 +82,8 @@ export function ProductReviews({ product }: { product: Product }) {
             {breakdown.map((b) => (
               <button
                 key={b.stars}
+                type="button"
+                aria-pressed={filter === b.stars}
                 onClick={() => setFilter(filter === b.stars ? null : b.stars)}
                 className={cn(
                   'flex w-full items-center gap-3 rounded-lg px-2 py-1 text-sm transition-colors hover:bg-surface-muted',
@@ -70,12 +99,10 @@ export function ProductReviews({ product }: { product: Product }) {
             ))}
           </div>
 
-          <div className="mt-6 rounded-card border border-line bg-surface p-4">
-            <p className="text-sm font-medium text-ink">Share your experience</p>
-            <p className="mt-1 text-xs text-ink-muted">Bought this piece? We’d love to hear your thoughts.</p>
-            <button className="btn-outline mt-3 w-full py-2.5 text-sm">
-              <Camera size={15} /> Write a review
-            </button>
+          {sample && <p className="mt-4 text-xs text-ink-muted">{t('reviews.demo')}</p>}
+
+          <div className="mt-6">
+            <ReviewForm product={product} />
           </div>
         </div>
 
@@ -84,33 +111,37 @@ export function ProductReviews({ product }: { product: Product }) {
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
             <div className="flex flex-wrap gap-2">
               <FilterChip active={filter === null} onClick={() => setFilter(null)}>
-                All
+                {t('reviews.all')}
               </FilterChip>
               {[5, 4, 3].map((n) => (
                 <FilterChip key={n} active={filter === n} onClick={() => setFilter(filter === n ? null : n)}>
                   {n} ★
                 </FilterChip>
               ))}
-              <FilterChip active={false} onClick={() => {}}>
-                <ImageIcon size={13} /> With photos
-              </FilterChip>
+              {hasPhotos && (
+                <FilterChip active={photosOnly} onClick={() => setPhotosOnly((p) => !p)}>
+                  <ImageIcon size={13} aria-hidden /> {t('reviews.withPhotos')}
+                </FilterChip>
+              )}
             </div>
             <label className="flex items-center gap-2 text-sm text-ink-muted">
-              Sort
+              {t('reviews.sort')}
               <select
                 value={sort}
-                onChange={(e) => setSort(e.target.value as (typeof SORTS)[number])}
+                onChange={(e) => setSort(e.target.value as Sort)}
                 className="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-ink focus:border-ink focus:outline-none"
               >
                 {SORTS.map((s) => (
-                  <option key={s}>{s}</option>
+                  <option key={s} value={s}>
+                    {t(`reviews.sort.${s}`)}
+                  </option>
                 ))}
               </select>
             </label>
           </div>
 
           <ul className="divide-y divide-line">
-            {reviews.map((r) => (
+            {reviews.slice(0, shown).map((r) => (
               <li key={r.id} className="py-6">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
@@ -122,14 +153,14 @@ export function ProductReviews({ product }: { product: Product }) {
                         {r.author}
                         {r.verified && (
                           <span className="inline-flex items-center gap-0.5 text-[11px] font-normal text-success">
-                            <BadgeCheck size={13} /> Verified
+                            <BadgeCheck size={13} aria-hidden /> {t('reviews.verified')}
                           </span>
                         )}
                       </p>
                       <p className="text-xs text-ink-muted">{r.location}</p>
                     </div>
                   </div>
-                  <p className="text-xs text-ink-muted">{formatDate(r.date)}</p>
+                  <p className="text-xs text-ink-muted">{formatDate(r.date, locale)}</p>
                 </div>
 
                 <div className="mt-3 flex items-center gap-3">
@@ -159,7 +190,10 @@ export function ProductReviews({ product }: { product: Product }) {
                   </div>
                 )}
 
-                <button
+                {/* The counts are part of the sample; there is nowhere to keep real ones. */}
+                {sample && <button
+                  type="button"
+                  aria-pressed={Boolean(helpful[r.id])}
                   onClick={() => setHelpful((h) => ({ ...h, [r.id]: !h[r.id] }))}
                   className={cn(
                     'mt-4 inline-flex items-center gap-1.5 rounded-pill border px-3 py-1.5 text-xs transition-colors',
@@ -168,12 +202,16 @@ export function ProductReviews({ product }: { product: Product }) {
                 >
                   <ThumbsUp size={13} className={cn(helpful[r.id] && 'fill-accent')} />
                   Helpful ({r.helpful + (helpful[r.id] ? 1 : 0)})
-                </button>
+                </button>}
               </li>
             ))}
           </ul>
 
-          <button className="btn-outline mt-6 w-full">Load more reviews</button>
+          {reviews.length > shown && (
+            <button type="button" onClick={() => setShown((n) => n + 10)} className="btn-outline mt-6 w-full">
+              {t('reviews.more')}
+            </button>
+          )}
         </div>
       </div>
     </section>
@@ -183,7 +221,9 @@ export function ProductReviews({ product }: { product: Product }) {
 function FilterChip({ children, active, onClick }: { children: React.ReactNode; active: boolean; onClick: () => void }) {
   return (
     <button
+      type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={cn(
         'inline-flex items-center gap-1 rounded-pill border px-3 py-1.5 text-xs font-medium transition-colors',
         active ? 'border-ink bg-ink text-canvas' : 'border-line text-ink-soft hover:border-ink',

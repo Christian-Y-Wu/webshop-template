@@ -4,8 +4,10 @@
    truth; other locales may be partial and fall back to English automatically.
    All five shipped locales are COMPLETE — add a locale by copying the `en`
    block, translating the values, and adding the language in the Admin Studio
-   (or site.ts → languages).
+   (or site.ts → languages). Cart, checkout and the newer pages live in shop.ts.
    ========================================================================== */
+
+import { LOCALES, shop, type ShopKey } from './shop';
 
 export const dictionaries = {
   en: {
@@ -435,9 +437,26 @@ export const dictionaries = {
 } as const;
 
 export type Locale = keyof typeof dictionaries;
-export type TranslationKey = keyof (typeof dictionaries)['en'];
+export type TranslationKey = keyof (typeof dictionaries)['en'] | ShopKey;
 
-export function translate(locale: string, key: TranslationKey): string {
-  const dict = (dictionaries as Record<string, Partial<Record<TranslationKey, string>>>)[locale];
-  return dict?.[key] ?? dictionaries.en[key] ?? key;
+/** Values for the {placeholders} in a string. */
+export type TranslationValues = Record<string, string | number>;
+
+function lookup(locale: string, key: TranslationKey): string {
+  if (Object.hasOwn(shop, key)) {
+    const column = (LOCALES as readonly string[]).indexOf(locale);
+    const row = shop[key as ShopKey];
+    return row[column] ?? row[0];
+  }
+  const own = key as keyof (typeof dictionaries)['en'];
+  const dict = (dictionaries as Record<string, Partial<Record<string, string>>>)[locale];
+  return dict?.[own] ?? dictionaries.en[own] ?? key;
+}
+
+export function translate(locale: string, key: TranslationKey, values?: TranslationValues): string {
+  const text = lookup(locale, key);
+  if (!values) return text;
+  return text.replace(/\{(\w+)\}/g, (whole, name: string) =>
+    Object.hasOwn(values, name) ? String(values[name]) : whole,
+  );
 }

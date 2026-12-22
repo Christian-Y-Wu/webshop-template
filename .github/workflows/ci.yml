@@ -1,0 +1,33 @@
+# Types, lint, content, tests and a production build on every change.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Reading the code is all this needs, so it is all it gets.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      # Only what ships to visitors; a problem in a test tool isn't one there.
+      - run: npm audit --omit=dev --audit-level=high

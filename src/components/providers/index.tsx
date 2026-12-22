@@ -3,6 +3,7 @@
 import { AuthProvider } from '@/components/providers/auth-provider';
 import { StoreProvider } from '@/components/providers/store-provider';
 import { UIProvider } from '@/components/providers/ui-provider';
+import { CompareBar } from '@/components/compare/compare-bar';
 import { CartDrawer } from '@/components/layout/cart-drawer';
 import { MobileMenu } from '@/components/layout/mobile-menu';
 import { SearchOverlay } from '@/components/layout/search-overlay';
@@ -42,6 +43,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               <NewsletterPopup />
               <RecentlyPurchasedPopup />
               <ChatWidget />
+              <CompareBar />
               <BackToTop />
               {/* Consent first, then the scripts it gates — the loader only
                   mounts a tracker once the banner records a yes. */}

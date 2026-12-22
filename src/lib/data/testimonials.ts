@@ -1,3 +1,4 @@
+import { siteConfig } from '@/config/site';
 import type { Testimonial } from '@/lib/types';
 
 export const testimonials: Testimonial[] = [
@@ -20,7 +21,7 @@ export const testimonials: Testimonial[] = [
   {
     id: 't3',
     quote:
-      'I furnished half my living room with AURA pieces. The ceramics and textiles have this quiet, timeless quality I couldn’t find anywhere else.',
+      `I furnished half my living room with ${siteConfig.name} pieces. The ceramics and textiles have this quiet, timeless quality I couldn’t find anywhere else.`,
     author: 'Priya S.',
     role: 'Verified Buyer · Toronto',
     rating: 5,

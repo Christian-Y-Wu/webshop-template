@@ -71,6 +71,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       data-theme={siteConfig.theme || undefined}
       data-font={siteConfig.fontPreset !== 'editorial' ? siteConfig.fontPreset : undefined}
       className={`${inter.variable} ${fraunces.variable} ${spaceGrotesk.variable} ${playfair.variable}`}
+      // Next.js: smooth for anchors, instant between pages.
+      data-scroll-behavior="smooth"
       suppressHydrationWarning
     >
       <body className="min-h-screen antialiased">

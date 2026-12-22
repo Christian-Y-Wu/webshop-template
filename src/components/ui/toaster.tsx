@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Heart, X } from 'lucide-react';
+import { Check, Heart, Info, X } from 'lucide-react';
 import { useUI } from '@/components/providers/ui-provider';
 import { MediaImage } from '@/components/ui/media-image';
 
@@ -10,7 +10,10 @@ export function Toaster() {
   const { toasts, dismissToast } = useUI();
 
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-[var(--z-toast)] flex w-[min(92vw,360px)] flex-col gap-2">
+    <div
+      role="status"
+      className="pointer-events-none fixed bottom-4 right-4 z-[var(--z-toast)] flex w-[min(92vw,360px)] flex-col gap-2"
+    >
       <AnimatePresence>
         {toasts.map((t) => (
           <motion.div
@@ -24,7 +27,7 @@ export function Toaster() {
           >
             {t.image ? (
               <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg">
-                <MediaImage seed={t.image} alt="" monogram={false} />
+                <MediaImage seed={t.image.seed} src={t.image.src} alt="" monogram={false} sizes="48px" />
               </div>
             ) : (
               <span
@@ -33,7 +36,7 @@ export function Toaster() {
                   (t.variant === 'wishlist' ? 'bg-accent-soft text-accent' : 'bg-success/12 text-success')
                 }
               >
-                {t.variant === 'wishlist' ? <Heart size={16} className="fill-current" /> : <Check size={16} />}
+                {t.variant === 'default' ? <Info size={16} /> : t.variant === 'wishlist' ? <Heart size={16} className="fill-current" /> : <Check size={16} />}
               </span>
             )}
             <div className="min-w-0 flex-1">

@@ -11,6 +11,8 @@ automatically — prefer working there). Details for every item are in the
 - [ ] Announcement bar messages match your actual offers
 - [ ] Policy pages rewritten (shipping, returns, privacy, terms — `src/lib/data/pages.ts`)
 - [ ] Trust numbers (rating / review count) are honest — real or zeroed
+- [ ] Customer accounts switched off, or connected to a real sign-in service
+- [ ] Withdrawal form tried once (`/pages/withdraw`) — required for EU consumers
 - [ ] Demo blog posts, reviews and testimonials replaced or removed
 
 ## Products
@@ -20,13 +22,17 @@ automatically — prefer working there). Details for every item are in the
 - [ ] Featured product is yours (single mode homepage hero)
 - [ ] Real product photos on every product
 - [ ] Prices, stock levels and sizes/colours correct
+- [ ] Selling in the EU? The lowest price of the last 30 days filled in on sale items
 
 ## Payments
 
 - [ ] Provider chosen in the studio (Stripe / PayPal / Mollie / payment link / bank transfer)
 - [ ] That provider's keys set — the studio says which are missing
 - [ ] Test order placed end-to-end (Stripe `4242 4242 4242 4242`, PayPal sandbox buyer, Mollie "paid")
-- [ ] Flat shipping rate and estimated tax % match what you actually charge
+- [ ] Stripe: webhook added and `STRIPE_WEBHOOK_SECRET` set
+- [ ] Shipping zones cover the countries you ship to, and no others
+- [ ] Tax rate right, and *My prices include the tax* on if you sell to consumers in the EU or UK
+- [ ] Order confirmation received as a buyer (`CONTACT_FROM_EMAIL` on your own domain)
 - [ ] Discount codes reviewed (WELCOME10 / FREESHIP ship enabled)
 - [ ] Live keys set in the host's env vars on launch day — never committed
 
@@ -40,6 +46,8 @@ automatically — prefer working there). Details for every item are in the
 ## Customer messages
 
 - [ ] `RESEND_API_KEY` + `CONTACT_TO_EMAIL` set, and/or `NOTIFY_WEBHOOK_URL`
+- [ ] *Send a test* pressed in the studio, and received
+- [ ] `NOTIFY_WEBHOOK_SECRET` set and checked by the receiver, if you use a webhook
 - [ ] Test message sent from the live contact form and received
 - [ ] Reply from your inbox goes back to the customer (check `Reply-To`)
 - [ ] Newsletter sign-ups land somewhere you'll actually use them
@@ -53,6 +61,7 @@ automatically — prefer working there). Details for every item are in the
 - [ ] Social profile links point at your real accounts
 - [ ] Share preview checked (OG card renders your brand)
 - [ ] Domain verified in Google Search Console, `/sitemap.xml` submitted
+- [ ] `/feeds/products.xml` added in Google Merchant Center, if you want to show up in Shopping
 - [ ] Analytics provider chosen and its ID pasted in (Admin → Analytics & privacy)
 - [ ] First visits confirmed in the analytics dashboard
 - [ ] Cookie banner left on if you sell into the EU/UK
@@ -60,9 +69,9 @@ automatically — prefer working there). Details for every item are in the
 
 ## Security & go-live
 
-- [ ] `ADMIN_PASSWORD` is 12+ characters (or unset in production)
+- [ ] `ADMIN_PASSWORD` is 12+ characters (or unset in production) — shorter ones don't work there
 - [ ] `.env.local` never committed; secrets only in host env vars
 - [ ] Site served over HTTPS (padlock on your domain)
 - [ ] `store-settings.json` + `custom-products.json` committed
 - [ ] Lighthouse run on the deployed homepage (aim ≥ 90 across the board)
-- [ ] Read [SECURITY.md](../SECURITY.md) — know the two documented limitations
+- [ ] Read [SECURITY.md](../SECURITY.md) — know what is left for you

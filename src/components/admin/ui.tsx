@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { AlertTriangle, Check, Info, Loader2, Sparkles } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Check, Info, Loader2, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /* ==========================================================================
@@ -293,13 +293,20 @@ export function Select({
   options: { value: string; label: string }[];
 }) {
   return (
-    <select {...props} className={cn('input appearance-none', props.className)}>
-      {options.map((o) => (
-        <option key={o.value} value={o.value}>
-          {o.label}
-        </option>
-      ))}
-    </select>
+    <span className={cn('relative block', props.className)}>
+      <select {...props} className="input appearance-none pr-10">
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown
+        size={16}
+        aria-hidden
+        className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-ink-muted"
+      />
+    </span>
   );
 }
 

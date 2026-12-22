@@ -14,6 +14,7 @@ import storeSettings from './store-settings.json';
 import {
   CURRENCY_CATALOG,
   LANGUAGE_CATALOG,
+  LEGACY_AI_MODELS,
   type AiConfig,
   type AnalyticsConfig,
   type CheckoutConfig,
@@ -37,7 +38,13 @@ export interface CurrencyConfig {
   code: string;
   symbol: string;
   label: string;
-  /** Multiplier applied to base (USD) prices. Purely illustrative. */
+  /**
+   * How much of this currency one unit of the store's own currency is worth.
+   * The catalogue in settings-schema.ts lists rates against the dollar; the
+   * merge below re-bases them, so the default currency always has rate 1 and a
+   * price of 100 in a store that sells in kroner is 100 kroner. Illustrative:
+   * buyers are always charged in the default currency.
+   */
   rate: number;
   locale: string;
   flag: string;
@@ -58,9 +65,16 @@ export interface AnnouncementItem {
 export interface DiscountCode {
   code: string;
   description: string;
-  kind: 'percent' | 'freeShipping';
-  /** Percent off (0-100) when kind is 'percent'; ignored for 'freeShipping'. */
+  kind: 'percent' | 'fixed' | 'freeShipping';
+  /** Percent off (0-100) for 'percent', an amount for 'fixed'; unused for 'freeShipping'. */
   value?: number;
+  /** Only valid when the items add up to at least this. */
+  minSubtotal?: number;
+  /** First and last day the code works, as YYYY-MM-DD (UTC). */
+  startsAt?: string;
+  endsAt?: string;
+  /** Only takes money off products in this collection. */
+  collection?: string;
 }
 
 export interface SiteConfig {
@@ -177,8 +191,8 @@ const defaults: SiteConfig = {
   // mode you may want to point these at collections (e.g. /collections/sale).
   announcements: [
     { text: 'Complimentary shipping on orders over $75 — worldwide', href: '/pages/shipping' },
-    { text: 'Secure checkout · Carbon-neutral delivery', href: '/pages/shipping' },
-    { text: '30-day easy returns · Free & carbon-neutral', href: '/pages/returns' },
+    { text: 'Secure checkout · Tracked delivery', href: '/pages/shipping' },
+    { text: '30-day easy returns, free of charge', href: '/pages/returns' },
   ],
   /** ISO date the promotional countdown counts down to. */
   countdownTo: '2027-12-31T23:59:59',
@@ -210,7 +224,7 @@ const defaults: SiteConfig = {
     milestones: [
       { year: '2019', title: 'The first sketch', text: 'One product idea, drawn at a kitchen table and prototyped with a local workshop.' },
       { year: '2021', title: 'First collection sells out', text: 'Three hundred pieces, gone in nine days — and the first thousand customers.' },
-      { year: '2023', title: 'Going carbon-neutral', text: 'Every shipment offset, packaging fully plastic-free, materials 70% traceable.' },
+      { year: '2023', title: 'Plastic-free packaging', text: 'Every parcel in recycled card, and materials 70% traceable.' },
       { year: '2026', title: 'A growing family', text: 'Now shipping to 60+ countries, still made in small batches by makers we know by name.' },
     ],
   },
@@ -264,6 +278,10 @@ const defaults: SiteConfig = {
     sizeGuide: true,
     deliveryEstimate: true,
     lowStockUrgency: true,
+    backInStock: true,
+    sharing: true,
+    withdrawalForm: true,
+    accounts: true,
   },
 
   freeShippingThreshold: 75, // base currency
@@ -322,7 +340,7 @@ const defaults: SiteConfig = {
   // same widget starts answering properly. See src/app/api/chat/route.ts.
   ai: {
     enabled: true,
-    model: 'claude-opus-5',
+    model: 'claude-opus-5-6',
     assistantName: 'Concierge',
     greeting:
       'Hi there 👋 Ask me about sizing, shipping, returns or which piece to pick — I know the whole collection.',
@@ -342,7 +360,17 @@ const defaults: SiteConfig = {
     instructions:
       'Transfer the total to the account on your confirmation email, quoting your order number. We ship as soon as it lands.',
     taxRatePercent: 8,
+    // Prices without tax, added at checkout — the US habit. Selling to
+    // consumers in the EU or UK? Turn this on and set your VAT rate above.
+    pricesIncludeTax: false,
     shippingFlatRate: 6.95,
+    shippingZones: [],
+    storePickup: false,
+    pickupInstructions: '',
+    minimumOrder: 0,
+    customerEmails: true,
+    paused: false,
+    pausedMessage: 'We’re taking a short break and not accepting orders right now. Back soon!',
     expressCheckout: true,
   },
 
@@ -359,7 +387,7 @@ const defaults: SiteConfig = {
 
   /** Payment badges shown in the footer and checkout — pure trust signalling,
    *  independent of which provider actually processes the money. */
-  payments: ['visa', 'mastercard', 'amex', 'paypal', 'applepay', 'googlepay', 'shoppay', 'klarna'],
+  payments: ['visa', 'mastercard', 'amex', 'paypal', 'applepay', 'googlepay', 'klarna'],
 
   /** Hide the demo catalogue once your own products are in
    *  src/lib/data/custom-products.json (managed from /admin/products). */
@@ -436,6 +464,14 @@ export function applyStoreSettings(base: SiteConfig, settings: StoreSettings): S
   }
   if (!merged.languages.some((l) => l.code === merged.defaultLanguage)) {
     merged.defaultLanguage = merged.languages[0].code;
+  }
+  // A model an older version of the template saved: use its successor.
+  merged.ai.model = LEGACY_AI_MODELS[merged.ai.model] ?? merged.ai.model;
+
+  // Re-base exchange rates on the store's own currency (see CurrencyConfig.rate).
+  const base1 = merged.currencies.find((c) => c.code === merged.defaultCurrency)?.rate || 1;
+  if (base1 !== 1) {
+    merged.currencies = merged.currencies.map((c) => ({ ...c, rate: c.code === merged.defaultCurrency ? 1 : c.rate / base1 }));
   }
   return merged;
 }

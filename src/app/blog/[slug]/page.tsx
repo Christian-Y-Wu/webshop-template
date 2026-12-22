@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
-import { ArrowLeft, Facebook, Link2, Twitter } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { blogPosts, getBlogPost } from '@/lib/data/blog';
 import { buildMetadata, breadcrumbJsonLd } from '@/lib/seo';
 import { JsonLd } from '@/components/seo/json-ld';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
+import { ShareButton } from '@/components/ui/share-button';
 import { MediaImage } from '@/components/ui/media-image';
 import { NewsletterBand } from '@/components/home/newsletter-band';
 import { formatDate } from '@/lib/utils';
@@ -14,14 +15,18 @@ export function generateStaticParams() {
   return blogPosts.map((p) => ({ slug: p.slug }));
 }
 
-export function generateMetadata({ params }: { params: { slug: string } }): Metadata {
-  const post = getBlogPost(params.slug);
+type PageProps = { params: Promise<{ slug: string }> };
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const post = getBlogPost(slug);
   if (!post) return buildMetadata({ title: 'Article not found' });
   return buildMetadata({ title: post.title, description: post.excerpt, path: `/blog/${post.slug}` });
 }
 
-export default function BlogPostPage({ params }: { params: { slug: string } }) {
-  const post = getBlogPost(params.slug);
+export default async function BlogPostPage({ params }: PageProps) {
+  const { slug } = await params;
+  const post = getBlogPost(slug);
   if (!post) notFound();
 
   const related = blogPosts.filter((p) => p.slug !== post.slug).slice(0, 3);
@@ -58,16 +63,8 @@ export default function BlogPostPage({ params }: { params: { slug: string } }) {
             ))}
           </div>
 
-          {/* Share */}
-          <div className="mt-12 flex items-center gap-3 border-y border-line py-5">
-            <span className="text-sm font-medium text-ink">Share this article</span>
-            <div className="flex gap-2">
-              {[Twitter, Facebook, Link2].map((Icon, i) => (
-                <button key={i} className="grid h-9 w-9 place-items-center rounded-full border border-line text-ink-soft transition-colors hover:border-ink hover:text-ink" aria-label="Share">
-                  <Icon size={15} />
-                </button>
-              ))}
-            </div>
+          <div className="mt-12 border-t border-line pt-5">
+            <ShareButton path={`/blog/${post.slug}`} title={post.title} />
           </div>
 
           <Link href="/blog" className="mt-8 inline-flex items-center gap-1.5 text-sm font-medium text-ink link-underline">

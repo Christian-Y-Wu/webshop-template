@@ -9,25 +9,46 @@ import { CookieSettingsLink } from '@/components/marketing/cookie-consent';
 import { Logo } from '@/components/ui/logo';
 import { HoneypotField } from '@/components/ui/honeypot';
 import { PaymentIcons } from '@/components/ui/payment-icons';
+import { useStore } from '@/components/providers/store-provider';
 import { LocaleSwitcher } from '@/components/layout/locale-switcher';
+import { isHttpsUrl } from '@/lib/security/urls';
+import { quoteShipping } from '@/lib/shipping';
 import { useNewsletterSignup } from '@/lib/use-form-post';
+import { formatMoney } from '@/lib/utils';
 
-const valueProps = [
-  { icon: Truck, title: 'Free shipping', body: 'On all orders over $75' },
-  { icon: RotateCcw, title: '30-day returns', body: 'Free & carbon-neutral' },
-  { icon: ShieldCheck, title: 'Secure payments', body: 'SSL encrypted checkout' },
-  { icon: Headphones, title: 'Human support', body: 'We reply within hours' },
-];
+/** A bare "https://instagram.com" is the template's placeholder, not a profile. */
+const isProfile = (url: string) => isHttpsUrl(url) && new URL(url).pathname.length > 1;
+
+const socials = [
+  { icon: Instagram, href: siteConfig.social.instagram, label: 'Instagram' },
+  { icon: Facebook, href: siteConfig.social.facebook, label: 'Facebook' },
+  { icon: Youtube, href: siteConfig.social.youtube, label: 'YouTube' },
+].filter((s) => isProfile(s.href));
 
 export function Footer() {
   const [email, setEmail] = useState('');
   const [honeypot, setHoneypot] = useState('');
-  const { status, error, subscribe } = useNewsletterSignup('footer');
+  const { status, error, discountCode, subscribe } = useNewsletterSignup('footer');
+  const { currency, t } = useStore();
   const subscribed = status === 'done';
   const sending = status === 'sending';
 
   // Only promise a discount the store actually has configured.
   const welcome = siteConfig.discountCodes.find((d) => d.kind === 'percent' && d.value);
+  // Only promises the settings back up: change the threshold, change the line.
+  const freeOver = quoteShipping(0).freeOver;
+  const valueProps = [
+    ...(freeOver
+      ? [{ icon: Truck, title: t('cart.shipping'), body: t('product.freeOver', { amount: formatMoney(freeOver, currency) }) }]
+      : []),
+    {
+      icon: RotateCcw,
+      title: t('product.returns', { n: siteConfig.trust.guaranteeDays }),
+      body: t('product.returnsBody'),
+    },
+    { icon: ShieldCheck, title: t('footer.secure'), body: t('footer.secureBody') },
+    { icon: Headphones, title: t('footer.support'), body: t('footer.supportBody') },
+  ];
 
   return (
     <footer className="mt-24 border-t border-line bg-surface">
@@ -63,12 +84,12 @@ export function Footer() {
             }}
           >
             <p className="text-sm font-medium text-ink">
-              {welcome ? `Join the list — get ${welcome.value}% off` : 'Join the list'}
+              {welcome?.value ? t('footer.joinDiscount', { n: welcome.value }) : t('footer.newsletter')}
             </p>
             {subscribed ? (
               <p className="mt-3 flex items-center gap-2 text-sm text-success">
                 <Check size={16} />
-                {welcome ? 'You’re in! Check your inbox for your code.' : 'You’re in — welcome aboard!'}
+                {discountCode ? t('footer.joinedCode', { code: discountCode }) : t('footer.joined')}
               </p>
             ) : (
               <>
@@ -78,16 +99,16 @@ export function Footer() {
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder={siteConfig.email ? 'Enter your email' : ''}
+                    placeholder={t('footer.emailPlaceholder')}
                     className="flex-1 bg-transparent px-4 py-2 text-sm focus:outline-none"
-                    aria-label="Email address"
+                    aria-label={t('checkout.email')}
                   />
                   <HoneypotField value={honeypot} onChange={setHoneypot} />
                   <button
                     type="submit"
                     disabled={sending}
                     className="btn-primary px-5 py-2.5"
-                    aria-label="Subscribe"
+                    aria-label={t('common.subscribe')}
                   >
                     {sending ? <Loader2 size={16} className="animate-spin" /> : <ArrowRight size={16} />}
                   </button>
@@ -101,12 +122,9 @@ export function Footer() {
             )}
           </form>
 
-          <div className="mt-6 flex items-center gap-3">
-            {[
-              { icon: Instagram, href: siteConfig.social.instagram, label: 'Instagram' },
-              { icon: Facebook, href: siteConfig.social.facebook, label: 'Facebook' },
-              { icon: Youtube, href: siteConfig.social.youtube, label: 'YouTube' },
-            ].map((s) => (
+          {socials.length > 0 && (
+            <div className="mt-6 flex items-center gap-3">
+              {socials.map((s) => (
               <a
                 key={s.label}
                 href={s.href}
@@ -117,8 +135,9 @@ export function Footer() {
               >
                 <s.icon size={17} />
               </a>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Link columns */}
@@ -148,10 +167,15 @@ export function Footer() {
         <div className="container-page flex flex-col items-center justify-between gap-4 py-6 md:flex-row">
           <p className="order-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-ink-muted md:order-1">
             <span>
-              © {new Date().getFullYear()} {siteConfig.legalName}. {siteConfig.name} is a demo template. All rights reserved.
+              © {new Date().getFullYear()} {siteConfig.legalName.replace(/\.$/, '')}. {t('footer.rights')}
             </span>
             {/* Withdrawing consent has to be as easy as giving it — this
                 renders only when the store actually asks for consent. */}
+            {siteConfig.features.withdrawalForm && (
+              <Link href="/pages/withdraw" className="underline underline-offset-2 transition-colors hover:text-ink">
+                {t('withdraw.link')}
+              </Link>
+            )}
             <CookieSettingsLink className="underline underline-offset-2 transition-colors hover:text-ink" />
           </p>
           <div className="order-1 flex items-center gap-5 md:order-2">

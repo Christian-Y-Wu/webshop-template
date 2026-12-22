@@ -19,30 +19,21 @@ import {
   PRODUCT_ASPECT_CATALOG,
   STORE_TYPE_CATALOG,
   THEME_CATALOG,
-  type AiConfig,
   type AiModel,
-  type AnalyticsConfig,
   type AnalyticsProvider,
   type CardHover,
-  type CheckoutConfig,
   type ColorModeDefault,
-  type ConsentConfig,
   type CornerStyle,
   type FeatureFlags,
   type FontPreset,
-  type HeroContent,
-  type HomeSections,
-  type ImageryConfig,
-  type NewsletterContent,
   type PaymentProvider,
   type PlaceholderStyle,
   type ProductAspect,
   type SiteTheme,
   type StoreMode,
   type StoreSettings,
-  type StoryContent,
 } from '@/config/settings-schema';
-import type { AnnouncementItem, DiscountCode } from '@/config/site';
+import type { AnnouncementItem } from '@/config/site';
 import { useUI } from '@/components/providers/ui-provider';
 import {
   AiAssist,
@@ -59,6 +50,8 @@ import {
   TextInput,
   Toggle,
 } from '@/components/admin/ui';
+import { CheckoutOptions } from '@/components/admin/checkout-options';
+import { DiscountEditor } from '@/components/admin/discount-editor';
 import { draftFromConfig, toSettings } from '@/components/admin/draft';
 import type { AdminConfig, SaveResult } from '@/components/admin/use-admin-config';
 
@@ -126,8 +119,8 @@ export function SettingsForm({
 
   // Snapshot of what's on disk, so the save bar can say whether there is
   // anything to save rather than always inviting a pointless write.
-  const baseline = useRef(JSON.stringify(draftFromConfig(config)));
-  const dirty = JSON.stringify(s) !== baseline.current;
+  const [baseline, setBaseline] = useState(() => JSON.stringify(draftFromConfig(config)));
+  const dirty = JSON.stringify(s) !== baseline;
 
   const set = <K extends keyof typeof s>(key: K, value: (typeof s)[K]) =>
     setS((prev) => ({ ...prev, [key]: value }));
@@ -163,7 +156,9 @@ export function SettingsForm({
   const activePaymentReady =
     s.checkout.provider === 'paymentLink'
       ? Boolean(s.checkout.paymentLinkUrl.trim())
-      : s.checkout.provider !== 'demo' && missingFor(s.checkout.provider).length === 0;
+      : s.checkout.provider === 'invoice'
+        ? config.meta.notificationsConfigured
+        : s.checkout.provider !== 'demo' && missingFor(s.checkout.provider).length === 0;
 
   const save = async () => {
     setSaving(true);
@@ -171,7 +166,7 @@ export function SettingsForm({
     const result = await onSave(toSettings(s));
     setSaving(false);
     if (result.ok) {
-      baseline.current = JSON.stringify(s);
+      setBaseline(JSON.stringify(s));
       setSavedAt(Date.now());
       toast({ title: 'Settings saved', description: 'The storefront reloads with your changes.', variant: 'success' });
     } else {
@@ -182,7 +177,9 @@ export function SettingsForm({
   // ⌘/Ctrl+S saves from anywhere on the page — this form is long enough that
   // scrolling back to the save bar is a real annoyance.
   const saveRef = useRef(save);
-  saveRef.current = save;
+  useEffect(() => {
+    saveRef.current = save;
+  });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
@@ -612,7 +609,7 @@ export function SettingsForm({
           </button>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Countdown ends" hint="Drives the launch-offer timer.">
+          <Field label="Countdown ends" hint="The timer shows for the last 30 days before this, and goes away by itself.">
             <TextInput
               type="datetime-local"
               value={s.countdownTo.slice(0, 16)}
@@ -985,31 +982,15 @@ export function SettingsForm({
           </>
         )}
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Flat shipping rate" hint={`Charged below the free-shipping threshold (${s.freeShippingThreshold}).`}>
-            <NumberInput
-              min={0}
-              step={0.05}
-              value={s.checkout.shippingFlatRate}
-              onChange={(v) => set('checkout', { ...s.checkout, shippingFlatRate: v === '' ? 0 : v })}
-            />
-          </Field>
-          <Field label="Estimated tax %" hint="Shown in the order summary. Set 0 to hide the line — your provider or accountant may handle tax instead.">
-            <NumberInput
-              min={0}
-              max={100}
-              step={0.5}
-              value={s.checkout.taxRatePercent}
-              onChange={(v) => set('checkout', { ...s.checkout, taxRatePercent: v === '' ? 0 : v })}
-            />
-          </Field>
+        <div className="border-t border-line pt-6">
+          <CheckoutOptions
+            value={s.checkout}
+            onChange={(checkout) => set('checkout', checkout)}
+            freeShippingThreshold={s.freeShippingThreshold}
+            currency={s.defaultCurrency}
+            customerMailConfigured={config.meta.customerMailConfigured}
+          />
         </div>
-        <Toggle
-          checked={s.checkout.expressCheckout}
-          onChange={(v) => set('checkout', { ...s.checkout, expressCheckout: v })}
-          label="Express checkout buttons"
-          description="The Apple Pay / Google Pay / Shop Pay row above the form"
-        />
       </Section>
       )}
 
@@ -1138,73 +1119,12 @@ export function SettingsForm({
       {/* Discounts */}
       {shows('discounts') && (
       <Section id="discounts" title="Discount codes" description="Redeemable in the cart and re-validated server-side at checkout — tampered requests can't invent a discount.">
-        <div className="space-y-2">
-          {s.discountCodes.map((d, i) => (
-            <div key={i} className="grid grid-cols-[1fr_1.4fr_auto_auto_auto] items-center gap-2">
-              <TextInput
-                value={d.code}
-                placeholder="CODE"
-                onChange={(e) => {
-                  const next = [...s.discountCodes];
-                  next[i] = { ...next[i], code: e.target.value.toUpperCase() };
-                  set('discountCodes', next);
-                }}
-              />
-              <TextInput
-                value={d.description}
-                placeholder="Shown to the customer"
-                onChange={(e) => {
-                  const next = [...s.discountCodes];
-                  next[i] = { ...next[i], description: e.target.value };
-                  set('discountCodes', next);
-                }}
-              />
-              <Select
-                value={d.kind}
-                className="w-36"
-                onChange={(e) => {
-                  const next = [...s.discountCodes];
-                  next[i] = { ...next[i], kind: e.target.value as DiscountCode['kind'] };
-                  set('discountCodes', next);
-                }}
-                options={[
-                  { value: 'percent', label: '% off' },
-                  { value: 'freeShipping', label: 'Free shipping' },
-                ]}
-              />
-              {d.kind === 'percent' ? (
-                <NumberInput
-                  min={1}
-                  max={100}
-                  className="w-20"
-                  value={d.value ?? ''}
-                  onChange={(v) => {
-                    const next = [...s.discountCodes];
-                    next[i] = { ...next[i], value: v === '' ? undefined : v };
-                    set('discountCodes', next);
-                  }}
-                />
-              ) : (
-                <span className="w-20" />
-              )}
-              <button
-                type="button"
-                aria-label="Remove discount"
-                className="btn-ghost shrink-0 px-2.5 text-ink-muted hover:text-sale"
-                onClick={() => set('discountCodes', s.discountCodes.filter((_, j) => j !== i))}
-              >
-                <Trash2 size={16} />
-              </button>
-            </div>
-          ))}
-          <button
-            type="button"
-            className="btn-ghost text-sm"
-            onClick={() => set('discountCodes', [...s.discountCodes, { code: '', description: '', kind: 'percent', value: 10 }])}
-          >
-            <Plus size={15} /> Add discount code
-          </button>
-        </div>
+        <DiscountEditor
+          value={s.discountCodes}
+          onChange={(codes) => set('discountCodes', codes)}
+          collections={config.collections}
+          currency={s.defaultCurrency}
+        />
       </Section>
       )}
 

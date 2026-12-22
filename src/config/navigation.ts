@@ -12,6 +12,13 @@
    ========================================================================== */
 
 import { siteConfig } from '@/config/site';
+import { getProduct } from '@/lib/data/products';
+
+/* A link to something that is switched off, or not in the catalogue, is left
+   out rather than left dead. */
+const reviewsLink = siteConfig.features.reviews ? [{ label: 'Reviews', href: '/#reviews' }] : [];
+const faqHref = siteConfig.homeSections.faq ? '/#faq' : '/pages/faq';
+const giftCardLink = getProduct('gift-card') ? [{ label: 'Gift Cards', href: '/products/gift-card' }] : [];
 
 export interface MegaColumn {
   heading: string;
@@ -81,7 +88,7 @@ const catalogNav: NavItem[] = [
             { label: 'Bags', href: '/collections/bags' },
             { label: 'Jewellery', href: '/collections/jewellery' },
             { label: 'Small Goods', href: '/collections/small-goods' },
-            { label: 'Gift Cards', href: '/products/gift-card' },
+            ...giftCardLink,
           ],
         },
       ],
@@ -137,8 +144,8 @@ const catalogNav: NavItem[] = [
 const singleNav: NavItem[] = [
   { label: 'Overview', href: '/#product' },
   { label: 'Details', href: '/#details' },
-  { label: 'Reviews', href: '/#reviews' },
-  { label: 'FAQ', href: '/#faq' },
+  ...reviewsLink,
+  { label: 'FAQ', href: faqHref },
   { label: 'Contact', href: '/pages/contact' },
 ];
 
@@ -161,7 +168,7 @@ const catalogFooterNav: FooterNav = [
       { label: 'Contact Us', href: '/pages/contact' },
       { label: 'Shipping', href: '/pages/shipping' },
       { label: 'Returns & Exchanges', href: '/pages/returns' },
-      { label: 'Track Your Order', href: '/account/orders' },
+      { label: 'Track Your Order', href: siteConfig.features.accounts ? '/account/orders' : '/pages/contact' },
       { label: 'FAQ', href: '/pages/faq' },
     ],
   },
@@ -171,8 +178,6 @@ const catalogFooterNav: FooterNav = [
       { label: 'Our Story', href: '/pages/about' },
       { label: 'Sustainability', href: '/pages/sustainability' },
       { label: 'The Journal', href: '/blog' },
-      { label: 'Careers', href: '/pages/about' },
-      { label: 'Store Locator', href: '/pages/contact' },
     ],
   },
   {
@@ -181,7 +186,6 @@ const catalogFooterNav: FooterNav = [
       { label: 'Privacy Policy', href: '/pages/privacy' },
       { label: 'Terms of Service', href: '/pages/terms' },
       { label: 'Refund Policy', href: '/pages/returns' },
-      { label: 'Cookie Settings', href: '/pages/privacy' },
       { label: 'Accessibility', href: '/pages/accessibility' },
     ],
   },
@@ -193,8 +197,8 @@ const singleFooterNav: FooterNav = [
     links: [
       { label: 'Overview', href: '/#product' },
       { label: 'Details & Care', href: '/#details' },
-      { label: 'Reviews', href: '/#reviews' },
-      { label: 'FAQ', href: '/#faq' },
+      ...reviewsLink,
+      { label: 'FAQ', href: faqHref },
     ],
   },
   {
@@ -203,7 +207,7 @@ const singleFooterNav: FooterNav = [
       { label: 'Contact Us', href: '/pages/contact' },
       { label: 'Shipping', href: '/pages/shipping' },
       { label: 'Returns & Exchanges', href: '/pages/returns' },
-      { label: 'Track Your Order', href: '/account/orders' },
+      { label: 'Track Your Order', href: siteConfig.features.accounts ? '/account/orders' : '/pages/contact' },
       { label: 'FAQ', href: '/pages/faq' },
     ],
   },

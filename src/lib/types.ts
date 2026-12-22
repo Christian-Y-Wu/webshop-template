@@ -32,6 +32,17 @@ export interface ProductReviewSummary {
   count: number;
 }
 
+export interface ProductReview {
+  author: string;
+  rating: number;
+  title: string;
+  body: string;
+  /** YYYY-MM-DD */
+  date: string;
+  /** You checked that this person bought it. */
+  verified: boolean;
+}
+
 export interface SpecRow {
   label: string;
   value: string;
@@ -52,6 +63,17 @@ export interface Product {
   images: ProductImage[];
   colors?: ColorOption[];
   sizes?: string[];
+  /** Price per size, where it differs from `price` (gift cards, big sizes). */
+  sizePrices?: Record<string, number>;
+  /** Delivered by email or download: no address, no shipping. */
+  digital?: boolean;
+  /**
+   * Lowest price in the 30 days before a reduction. EU shops must show it next
+   * to a "was" price; when set, it is printed under the compare-at price.
+   */
+  lowestPrice30d?: number | null;
+  /** Reviews from your own customers. The rating is worked out from them. */
+  reviews?: ProductReview[];
   badges?: ProductBadge[];
   collections: string[]; // collection handles
   brand?: string;
@@ -139,4 +161,6 @@ export interface CartLine {
   size?: string;
   quantity: number;
   giftWrap?: boolean;
+  /** Set for digital products, so checkout knows whether to ask for an address. */
+  digital?: boolean;
 }

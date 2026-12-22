@@ -1,3 +1,4 @@
+import { siteConfig } from '@/config/site';
 import type { Collection } from '@/lib/types';
 
 export const collections: Collection[] = [
@@ -52,7 +53,7 @@ export const collections: Collection[] = [
   { handle: 'bags', title: 'Bags', description: 'Considered carry, made to last.', seed: 'col-bags' },
   { handle: 'jewellery', title: 'Jewellery', description: 'Fine, everyday pieces in recycled metals.', seed: 'col-jewel' },
   { handle: 'small-goods', title: 'Small Goods', description: 'The finishing touches.', seed: 'col-small' },
-  { handle: 'all', title: 'Shop All', description: 'Everything in the AURA store, in one place.', seed: 'col-all' },
+  { handle: 'all', title: 'Shop All', description: `Everything in the ${siteConfig.name} store, in one place.`, seed: 'col-all' },
 ];
 
 export const collectionMap = new Map(collections.map((c) => [c.handle, c]));

@@ -1,13 +1,14 @@
+import { createHmac } from 'node:crypto';
 import { siteConfig } from '@/config/site';
+import { CUSTOMER_MAIL_LIMIT, rateLimitById } from '@/lib/rate-limit';
+import { isHttpsUrl } from '@/lib/security/urls';
 
 /* ==========================================================================
    OUTBOUND DELIVERY — where form submissions actually go.
 
-   Until now the contact form and newsletter sign-up only *looked* like they
-   worked: they flipped to a success state client-side and threw the data
-   away. A store that quietly loses customer messages is worse than one with
-   no contact form, so both now post to real endpoints, and those endpoints
-   deliver through this module.
+   Orders, contact messages, newsletter sign-ups, back-in-stock requests and
+   withdrawals all leave the server through this module. A store that quietly
+   loses customer messages is worse than one with no contact form.
 
    Two channels, both optional, both used if configured:
 
@@ -19,13 +20,16 @@ import { siteConfig } from '@/config/site';
         your own backend, a CRM. This is the escape hatch that keeps the
         template from marrying one vendor.
 
+   A third kind of mail goes the other way, to the CUSTOMER (an order
+   confirmation, a withdrawal receipt): see sendCustomerMail below.
+
    With neither configured the store runs in DEMO MODE: submissions are
    validated and logged server-side, `delivered` comes back false, and the
    Launch Checklist in the Admin Studio flags it so nobody ships a live shop
    with a contact form pointed at nothing.
    ========================================================================== */
 
-export type NotifyKind = 'contact' | 'newsletter' | 'order';
+export type NotifyKind = 'contact' | 'newsletter' | 'order' | 'restock' | 'withdrawal' | 'test';
 
 export interface NotifyPayload {
   kind: NotifyKind;
@@ -34,6 +38,8 @@ export interface NotifyPayload {
   fields: { label: string; value: string }[];
   /** Where a human should reply, when the submission carries an address. */
   replyTo?: string;
+  /** Machine-readable extra for the webhook, e.g. the full order. */
+  details?: unknown;
 }
 
 export interface NotifyResult {
@@ -58,8 +64,29 @@ export function emailConfigured(): boolean {
   return !!env('RESEND_API_KEY') && !!env('CONTACT_TO_EMAIL');
 }
 
+/**
+ * The webhook, if it is one we will post customer data to: https only. Plain
+ * http is allowed while developing, for a receiver on your own machine.
+ */
+function webhookUrl(): string | undefined {
+  const url = env('NOTIFY_WEBHOOK_URL');
+  if (!url) return undefined;
+  if (isHttpsUrl(url)) return url;
+  if (process.env.NODE_ENV !== 'production' && /^http:\/\//i.test(url)) return url;
+  console.error('[notify] NOTIFY_WEBHOOK_URL is ignored: it must be an https:// address');
+  return undefined;
+}
+
 export function webhookConfigured(): boolean {
-  return !!env('NOTIFY_WEBHOOK_URL');
+  return !!webhookUrl();
+}
+
+/**
+ * True when the store can write to its customers. That takes a sender on a
+ * domain you have verified: Resend's own onboarding address only reaches you.
+ */
+export function customerMailConfigured(): boolean {
+  return !!env('RESEND_API_KEY') && !!env('CONTACT_FROM_EMAIL');
 }
 
 /** True when submissions have somewhere to go. Used by the Launch Checklist. */
@@ -70,7 +97,7 @@ export function notificationsConfigured(): boolean {
 /* ---- Rendering ------------------------------------------------------------ */
 
 /** Minimal HTML escaping — submissions are untrusted and land in an inbox. */
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -115,10 +142,22 @@ function withTimeout(): { signal: AbortSignal; done: () => void } {
   return { signal: controller.signal, done: () => clearTimeout(timer) };
 }
 
-async function sendEmail(payload: NotifyPayload): Promise<boolean> {
+interface Mail {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  replyTo?: string;
+}
+
+/** The store's name as a sender, without the characters that end a name. */
+function senderName(): string {
+  return siteConfig.name.replace(/["<>@,;:\\\r\n]/g, ' ').trim() || 'Store';
+}
+
+async function resend(mail: Mail): Promise<boolean> {
   const apiKey = env('RESEND_API_KEY');
-  const to = env('CONTACT_TO_EMAIL');
-  if (!apiKey || !to) return false;
+  if (!apiKey) return false;
 
   // Resend requires a verified sender. onboarding@resend.dev works out of the
   // box on a fresh account (it can only deliver to your own address), which
@@ -134,13 +173,12 @@ async function sendEmail(payload: NotifyPayload): Promise<boolean> {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: `${siteConfig.name} <${from}>`,
-        to: [to],
-        subject: payload.subject,
-        html: renderHtml(payload),
-        text: renderText(payload),
-        // Replying in the inbox goes to the customer, not to the robot.
-        ...(payload.replyTo ? { reply_to: payload.replyTo } : {}),
+        from: `${senderName()} <${from}>`,
+        to: [mail.to],
+        subject: mail.subject,
+        html: mail.html,
+        text: mail.text,
+        ...(mail.replyTo ? { reply_to: mail.replyTo } : {}),
       }),
       signal,
     });
@@ -152,35 +190,72 @@ async function sendEmail(payload: NotifyPayload): Promise<boolean> {
   }
 }
 
+async function sendEmail(payload: NotifyPayload): Promise<boolean> {
+  const to = env('CONTACT_TO_EMAIL');
+  if (!to) return false;
+  return resend({
+    to,
+    subject: payload.subject,
+    html: renderHtml(payload),
+    text: renderText(payload),
+    // Replying in the inbox goes to the customer, not to the robot.
+    replyTo: payload.replyTo,
+  });
+}
+
+/**
+ * Write to a customer. The address was typed into a form by someone, so it is
+ * capped per address: this must not become a way to fill a stranger's inbox.
+ */
+export async function sendCustomerMail(mail: Omit<Mail, 'replyTo'>): Promise<boolean> {
+  if (!customerMailConfigured()) return false;
+  if (!rateLimitById(CUSTOMER_MAIL_LIMIT, mail.to.trim().toLowerCase()).ok) return false;
+  return resend({ ...mail, replyTo: siteConfig.email });
+}
+
+/**
+ * Proof that a post came from this store: an HMAC over the time and the body.
+ * The secret itself never travels, and an old post can't be replayed. To check
+ * it, compute HMAC-SHA256(secret, `${t}.${rawBody}`) and compare with v1.
+ */
+export function signWebhook(body: string, secret: string, now = Date.now()): string {
+  const t = Math.floor(now / 1000);
+  return `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
+}
+
 async function sendWebhook(payload: NotifyPayload): Promise<boolean> {
-  const url = env('NOTIFY_WEBHOOK_URL');
+  const url = webhookUrl();
   if (!url) return false;
   const { signal, done } = withTimeout();
+  const secret = env('NOTIFY_WEBHOOK_SECRET');
+  const body = JSON.stringify({
+    kind: payload.kind,
+    subject: payload.subject,
+    store: siteConfig.name,
+    receivedAt: new Date().toISOString(),
+    replyTo: payload.replyTo,
+    // Both shapes: `fields` keeps label + order for humans, `data` is the
+    // flat object most automation tools want to map onto columns.
+    fields: payload.fields,
+    data: Object.fromEntries(payload.fields.map((f) => [f.label, f.value])),
+    details: payload.details,
+    // Slack and Discord both render this key, so a raw webhook URL from
+    // either one produces a readable message with no extra glue.
+    text: renderText(payload),
+  });
 
   try {
     const res = await fetch(url, {
       method: 'POST',
+      // Never follow a redirect: customer data goes where you said, or nowhere.
+      redirect: 'error',
       headers: {
         'Content-Type': 'application/json',
-        // Optional shared secret so the receiver can reject forged posts.
-        ...(env('NOTIFY_WEBHOOK_SECRET')
-          ? { 'X-Webhook-Secret': env('NOTIFY_WEBHOOK_SECRET')! }
-          : {}),
+        ...(secret ? { 'X-Webhook-Signature': signWebhook(body, secret) } : {}),
+        // Receivers that compare the old plain header keep working if you ask.
+        ...(secret && env('NOTIFY_WEBHOOK_PLAIN_SECRET') === '1' ? { 'X-Webhook-Secret': secret } : {}),
       },
-      body: JSON.stringify({
-        kind: payload.kind,
-        subject: payload.subject,
-        store: siteConfig.name,
-        receivedAt: new Date().toISOString(),
-        replyTo: payload.replyTo,
-        // Both shapes: `fields` keeps label + order for humans, `data` is the
-        // flat object most automation tools want to map onto columns.
-        fields: payload.fields,
-        data: Object.fromEntries(payload.fields.map((f) => [f.label, f.value])),
-        // Slack and Discord both render this key, so a raw webhook URL from
-        // either one produces a readable message with no extra glue.
-        text: renderText(payload),
-      }),
+      body,
       signal,
     });
     return res.ok;

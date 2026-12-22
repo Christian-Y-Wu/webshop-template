@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { siteConfig } from '@/config/site';
-import { LIMITS, cleanText, isBot, isValidEmail, sameOrigin } from '@/lib/form-submission';
+import { LIMITS, cleanText, isBot, isValidEmail } from '@/lib/form-submission';
 import { notify } from '@/lib/notify';
 import { NEWSLETTER_LIMIT, rateLimit } from '@/lib/rate-limit';
+import { fromStore, readJson } from '@/lib/security/request';
 
 /* ==========================================================================
    POST /api/newsletter — records an email sign-up.
@@ -20,12 +21,15 @@ import { NEWSLETTER_LIMIT, rateLimit } from '@/lib/rate-limit';
 
 /** The first percentage discount is treated as the welcome offer. */
 function welcomeCode(): string | null {
-  const code = siteConfig.discountCodes.find((d) => d.kind === 'percent' && d.value);
+  const today = new Date().toISOString().slice(0, 10);
+  const code = siteConfig.discountCodes.find(
+    (d) => d.kind === 'percent' && d.value && !(d.endsAt && today > d.endsAt) && !(d.startsAt && today < d.startsAt),
+  );
   return code?.code ?? null;
 }
 
 export async function POST(req: NextRequest) {
-  if (!sameOrigin(req.headers.get('origin'), req.nextUrl.host)) {
+  if (!fromStore(req)) {
     return NextResponse.json({ ok: false, error: 'bad_origin' }, { status: 403 });
   }
 
@@ -37,20 +41,22 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const parsed = await readJson(req);
+  if (!parsed.ok) return NextResponse.json({ ok: false, error: parsed.error }, { status: parsed.status });
+  const { body } = parsed;
 
   if (isBot(body)) {
     return NextResponse.json({ ok: true, demo: false, discountCode: welcomeCode() });
   }
 
-  const email = cleanText(body?.email, LIMITS.email);
+  const email = cleanText(body.email, LIMITS.email);
   if (!isValidEmail(email)) {
     return NextResponse.json({ ok: false, error: 'invalid_email' }, { status: 400 });
   }
 
   // Where on the site the sign-up happened — useful for judging which
   // placement actually converts once the addresses land in a spreadsheet.
-  const source = cleanText(body?.source, 60) || 'unknown';
+  const source = cleanText(body.source, 60) || 'unknown';
 
   const result = await notify({
     kind: 'newsletter',

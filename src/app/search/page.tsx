@@ -1,11 +1,12 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
+import { siteConfig } from '@/config/site';
 import { buildMetadata } from '@/lib/seo';
 import { SearchResults } from '@/components/collection/search-results';
 
 export const metadata: Metadata = buildMetadata({
   title: 'Search',
-  description: 'Search the AURA store.',
+  description: `Search ${siteConfig.name}.`,
   path: '/search',
   noIndex: true,
 });

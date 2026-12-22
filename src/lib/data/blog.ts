@@ -1,3 +1,4 @@
+import { siteConfig } from '@/config/site';
 import type { BlogPost } from '@/lib/types';
 
 export const blogPosts: BlogPost[] = [
@@ -7,7 +8,7 @@ export const blogPosts: BlogPost[] = [
     excerpt:
       'Fewer, better things. Our guide to assembling a wardrobe of pieces that work harder, last longer, and always feel like you.',
     category: 'Style Guide',
-    author: 'The AURA Studio',
+    author: `The ${siteConfig.name} Studio`,
     readingTime: '6 min read',
     date: '2026-06-24',
     seed: 'blog-capsule',
@@ -45,7 +46,7 @@ export const blogPosts: BlogPost[] = [
     date: '2026-06-02',
     seed: 'blog-makers',
     body: [
-      'Every AURA piece begins with a person. We partner with small, specialist workshops who have spent generations perfecting their craft.',
+      `Every ${siteConfig.name} piece begins with a person. We partner with small, specialist workshops who have spent generations perfecting their craft.`,
       'In northern Portugal, a family-run mill knits our merino on machines older than most of the team. In Stoke-on-Trent, a two-person studio throws each vase by hand.',
       'These partnerships are why we can promise quality — and why we can trace every piece back to the hands that made it. Craft, for us, isn’t a marketing word. It’s a relationship.',
     ],
@@ -54,15 +55,15 @@ export const blogPosts: BlogPost[] = [
     slug: 'sustainability-report',
     title: 'Our Progress: The 2026 Sustainability Report',
     excerpt:
-      'Carbon-neutral shipping, recycled materials, and where we still have work to do. Full transparency on our journey.',
+      'Lighter packaging, recycled materials, and where we still have work to do. Full transparency on our journey.',
     category: 'Sustainability',
-    author: 'The AURA Studio',
+    author: `The ${siteConfig.name} Studio`,
     readingTime: '7 min read',
     date: '2026-05-20',
     seed: 'blog-sustain',
     body: [
       'Transparency means sharing the whole picture — the wins and the work still ahead. Here’s where we stand this year.',
-      'All shipping is now carbon-neutral, offset through verified reforestation projects. Over 70% of our range uses recycled or organic materials, up from 48% last year.',
+      'All parcels now ship in recycled card, without plastic. Over 70% of our range uses recycled or organic materials, up from 48% last year.',
       'We’re not perfect, and we won’t pretend to be. But we believe in measuring, reporting, and improving — season after season.',
     ],
   },

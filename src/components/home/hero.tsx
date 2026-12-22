@@ -29,19 +29,19 @@ export function Hero() {
             <p className="animate-fade-up text-xs font-medium uppercase tracking-eyebrow text-white/85">
               {hero.eyebrow}
             </p>
-            <h1 className="mt-4 animate-fade-up font-serif text-[clamp(2.5rem,6vw,5rem)] font-normal leading-[0.98] tracking-tight text-balance [animation-delay:80ms]">
+            <h1 className="mt-4 animate-fade-up font-serif text-[clamp(2.5rem,6vw,5rem)] font-normal leading-[0.98] tracking-tight text-white text-balance [animation-delay:80ms]">
               {hero.heading}
             </h1>
             <p className="mt-5 max-w-md animate-fade-up text-[15px] leading-relaxed text-white/85 [animation-delay:160ms]">
               {hero.subheading}
             </p>
             <div className="mt-8 flex animate-fade-up flex-wrap gap-3 [animation-delay:240ms]">
-              <Link href={hero.primaryCtaHref} className="btn bg-white px-8 py-4 text-ink hover:bg-accent hover:text-accent-ink">
+              <Link href={hero.primaryCtaHref} className="btn bg-white px-8 py-4 text-neutral-900 hover:bg-accent hover:text-accent-ink">
                 {hero.primaryCtaLabel}
                 <ArrowRight size={17} />
               </Link>
               {hero.secondaryCtaLabel && (
-                <Link href={hero.secondaryCtaHref} className="btn border border-white/40 px-8 py-4 text-white backdrop-blur-sm hover:bg-white hover:text-ink">
+                <Link href={hero.secondaryCtaHref} className="btn border border-white/40 px-8 py-4 text-white backdrop-blur-sm hover:bg-white hover:text-neutral-900">
                   {hero.secondaryCtaLabel}
                 </Link>
               )}
@@ -59,7 +59,7 @@ export function Hero() {
             <MediaImage seed="hero-promo" alt="Summer sale" monogram={false} sizes="(max-width: 1024px) 100vw, 33vw" />
             <div className="absolute inset-0 bg-gradient-to-br from-accent/85 to-ink/70" />
             <div className="relative">
-              <span className="badge bg-white/90 text-ink">Limited time</span>
+              <span className="badge bg-white/90 text-neutral-900">Limited time</span>
             </div>
             <div className="relative">
               <p className="font-serif text-3xl leading-tight">Summer Sale</p>

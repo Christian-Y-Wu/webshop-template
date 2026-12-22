@@ -1,27 +1,32 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
-import { Check, ChevronLeft, Gift, Lock, ShieldCheck, Tag, Truck } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Check, ChevronDown, ChevronLeft, Lock, PauseCircle, Store, Truck } from 'lucide-react';
+import { DiscountField } from '@/components/cart/discount-field';
+import { GiftWrapToggle } from '@/components/cart/gift-wrap-toggle';
+import { SummaryRows } from '@/components/cart/summary-rows';
 import { useStore } from '@/components/providers/store-provider';
 import { MediaImage } from '@/components/ui/media-image';
 import { PaymentIcons } from '@/components/ui/payment-icons';
 import { siteConfig } from '@/config/site';
-import { PAYMENT_PROVIDER_CATALOG } from '@/config/settings-schema';
 import { analytics } from '@/lib/analytics';
-import { formatMoney } from '@/lib/utils';
-import { findDiscount } from '@/lib/discounts';
+import { countryOptions } from '@/lib/countries';
+import type { TranslationKey } from '@/lib/i18n/dictionaries';
+import { parseCustomer, type CustomerField } from '@/lib/order/address';
+import type { CartProblem } from '@/lib/order/price-cart';
 import { computeTotals } from '@/lib/order-totals';
-
-/** What the buyer is told about paying, per configured provider. */
-const PAYMENT_NOTE: Record<string, string> = {
-  stripe: 'Payment is processed securely by Stripe — you’ll be redirected to complete your purchase.',
-  paypal: 'You’ll be redirected to PayPal to approve the payment, then straight back here.',
-  mollie: 'You’ll be redirected to Mollie to pay by card, iDEAL, Bancontact or bank transfer.',
-  paymentLink: 'You’ll be taken to our secure checkout page to complete the payment.',
-  invoice: 'Place your order now and pay by bank transfer — we’ll send the details with your confirmation.',
-  demo: 'This store is still in demo mode, so no payment is taken and no order is placed.',
-};
+import { homeCountry, quoteShipping, shippableCountries, type DeliveryMethod } from '@/lib/shipping';
+import {
+  EMPTY_DETAILS,
+  forgetDetails,
+  parseDetails,
+  readSavedDetails,
+  saveDetails,
+  type Details,
+} from '@/lib/saved-details';
+import { baseCurrency, cn, formatMoney } from '@/lib/utils';
 
 interface PlacedOrder {
   reference: string;
@@ -29,296 +34,577 @@ interface PlacedOrder {
   delivered: boolean;
 }
 
+const PROBLEM_KEYS: Record<CartProblem['code'], TranslationKey> = {
+  unavailable: 'checkout.unavailable',
+  option: 'checkout.option',
+  sold_out: 'checkout.soldOut',
+  limited: 'checkout.limited',
+};
+
+/* The form survives a trip to the payment page and back — a declined card
+   shouldn't mean typing your address again. sessionStorage: gone with the tab. */
+const DRAFT_KEY = 'aura:checkout';
+
+function readDraft(): Partial<Details> {
+  try {
+    return parseDetails(window.sessionStorage.getItem(DRAFT_KEY));
+  } catch {
+    return {};
+  }
+}
+
+export function clearCheckoutDraft() {
+  try {
+    window.sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Nothing stored, nothing to clear.
+  }
+}
+
 export function CheckoutPageContent() {
-  const { lines, subtotal, hydrated } = useStore();
+  const { lines, pricedLines, discountCode, hydrated, clearCart, locale, t } = useStore();
+  const returned = useSearchParams().get('payment');
   // Checkout always charges (and displays) in the store's base currency,
   // never the shopper's illustrative display currency — see the note on
   // siteConfig.currencies and src/app/api/checkout/route.ts.
-  const currency = siteConfig.currencies.find((c) => c.code === siteConfig.defaultCurrency) ?? siteConfig.currencies[0];
-  const provider = siteConfig.checkout.provider;
-  const providerMeta = PAYMENT_PROVIDER_CATALOG.find((p) => p.value === provider);
+  const currency = baseCurrency;
+  const { provider, storePickup, pickupInstructions, minimumOrder, paused, pausedMessage } = siteConfig.checkout;
 
-  const [email, setEmail] = useState('');
-  const [discount, setDiscount] = useState('');
-  const [appliedDiscount, setAppliedDiscount] = useState<ReturnType<typeof findDiscount>>(undefined);
-  const [discountError, setDiscountError] = useState(false);
+  const [details, setDetails] = useState<Details>(EMPTY_DETAILS);
+  const [wantsPickup, setWantsPickup] = useState(false);
+  const [newsletter, setNewsletter] = useState(false);
+  const [remember, setRemember] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [payError, setPayError] = useState<string | null>(null);
+  const [missing, setMissing] = useState<CustomerField[]>([]);
+  const [errors, setErrors] = useState<string[]>([]);
   const [placed, setPlaced] = useState<PlacedOrder | null>(null);
+  /** The server's total, once it has said ours is out of date. */
+  const [newTotal, setNewTotal] = useState<number | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    const saved = readSavedDetails();
+    setRemember(Boolean(saved.email));
+    setDetails((d) => ({ ...d, country: homeCountry(), ...saved, ...readDraft() }));
+  }, []);
+
+  const countries = useMemo(() => countryOptions(shippableCountries(), locale), [locale]);
+  const digital = lines.length > 0 && lines.every((l) => l.digital);
+  const method: DeliveryMethod = digital ? 'digital' : wantsPickup && storePickup ? 'pickup' : 'ship';
 
   // Exactly the formula the server re-runs before charging anything, so the
   // number on the button is always the number the buyer pays.
-  const { shipping, discountAmount, tax, total } = computeTotals(lines, appliedDiscount?.code);
+  const totals = useMemo(
+    () => computeTotals(pricedLines, discountCode || undefined, { country: details.country || undefined, method }),
+    [pricedLines, discountCode, details.country, method],
+  );
+  useEffect(() => setNewTotal(null), [totals]);
+  const toPay = newTotal ?? totals.total;
+  const estimate = quoteShipping(totals.subtotal, { country: details.country || undefined, method }).estimate;
+  const money = (amount: number) => formatMoney(amount, currency);
 
-  function applyDiscountCode() {
-    const found = findDiscount(discount);
-    setAppliedDiscount(found);
-    setDiscountError(!found);
+  const set = (field: keyof Details) => (value: string) => {
+    setDetails((d) => ({ ...d, [field]: value }));
+    if (!missing.includes(field as CustomerField)) return;
+    const left = missing.filter((f) => f !== field);
+    setMissing(left);
+    // The last one fixed: the notice has said what it had to.
+    if (left.length === 0) setErrors([]);
+  };
+
+  function showMissing(fields: CustomerField[]) {
+    setMissing(fields);
+    setErrors([t('checkout.fixFields')]);
+    // Take the buyer to the first field that needs them.
+    requestAnimationFrame(() => {
+      const first = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+      first?.focus();
+    });
   }
 
-  async function handlePay() {
+  async function handlePay(e: React.FormEvent) {
+    e.preventDefault();
+    if (loading) return;
+    const check = parseCustomer(details, method);
+    if (check.missing.length > 0) return showMissing(check.missing);
+
     setLoading(true);
-    setPayError(null);
+    setErrors([]);
+    let leaving = false;
     // Recorded before the redirect to the payment provider: pairing this with
     // `purchase` on the success page is what makes drop-off measurable.
     analytics.beginCheckout(
-      total,
+      totals.total,
       lines.reduce((sum, l) => sum + l.quantity, 0),
-      appliedDiscount?.code,
+      totals.discountCode,
     );
+    try {
+      window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(details));
+    } catch {
+      // Private mode: the form just won't be remembered.
+    }
+    if (remember) saveDetails(details);
+    else forgetDetails();
+
     try {
       const res = await fetch('/api/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          lines: lines.map((l) => ({ title: l.title, price: l.price, quantity: l.quantity })),
-          discountCode: appliedDiscount?.code,
-          customerEmail: email || undefined,
+          // What is being bought. Never what it costs: the server knows.
+          lines: lines.map(({ productId, title, color, size, quantity, giftWrap }) => ({
+            productId, title, color, size, quantity, giftWrap,
+          })),
+          customer: details,
+          method,
+          discountCode: totals.discountCode,
+          expectedTotal: toPay,
+          locale,
         }),
       });
       const data = await res.json();
 
+      if ((data.url || data.placed) && newsletter) {
+        // The order doesn't wait for it, and doesn't fail with it.
+        void fetch('/api/newsletter', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: details.email, source: 'checkout' }),
+        }).catch(() => undefined);
+      }
+
       if (data.url) {
-        window.location.href = data.url;
+        leaving = true;
+        window.location.assign(data.url);
         return;
       }
       if (data.placed) {
+        analytics.purchase(data.reference, toPay);
         setPlaced({ reference: data.reference, instructions: data.instructions, delivered: data.delivered });
+        clearCheckoutDraft();
+        clearCart();
+        window.scrollTo({ top: 0 });
         return;
       }
-      if (data.error === 'not_configured') {
-        setPayError(
-          data.reason === 'demo'
-            ? 'This store is in demo mode — no payment was taken. Pick a payment provider in the Admin Studio to go live.'
-            : `Payments aren’t finished being set up${
-                data.missing?.length ? ` (missing ${data.missing.join(', ')})` : ''
-              }. Please get in touch and we’ll take your order directly.`,
-        );
-        return;
+
+      switch (data.error) {
+        case 'missing_details':
+          return showMissing(data.fields ?? []);
+        case 'cart_changed':
+          return setErrors(
+            (data.problems as CartProblem[]).map((p) =>
+              t(PROBLEM_KEYS[p.code], { title: p.title, n: p.available ?? 0 }),
+            ),
+          );
+        case 'total_changed':
+          setNewTotal(data.total);
+          return setErrors([t('checkout.totalChanged', { amount: money(data.total) })]);
+        case 'below_minimum':
+          return setErrors([t('checkout.minimum', { amount: money(data.minimum) })]);
+        case 'paused':
+          return setErrors([data.message || t('checkout.paused')]);
+        case 'rate_limited':
+          return setErrors([t('checkout.tooMany')]);
+        case 'not_configured':
+          return setErrors([
+            data.reason === 'demo'
+              ? t('checkout.demo')
+              : t('checkout.notReady', { email: siteConfig.email }) +
+                (data.missing?.length ? ` (${data.missing.join(', ')})` : ''),
+          ]);
+        default:
+          return setErrors([t('checkout.error')]);
       }
-      setPayError(data.message ?? 'Something went wrong placing your order. Please try again.');
     } catch {
-      setPayError('Something went wrong placing your order. Please try again.');
+      setErrors([t('checkout.error')]);
     } finally {
-      setLoading(false);
+      // Stay busy while the browser is on its way to the payment page, or a
+      // second press starts a second payment.
+      if (!leaving) setLoading(false);
     }
   }
+
+  // Coming back with the browser's Back button restores the page as it was
+  // left — with the button still busy.
+  useEffect(() => {
+    const onShow = (e: PageTransitionEvent) => e.persisted && setLoading(false);
+    window.addEventListener('pageshow', onShow);
+    return () => window.removeEventListener('pageshow', onShow);
+  }, []);
 
   // Invoice / bank-transfer orders never leave the site, so the confirmation
   // has to live here rather than on the post-redirect success page.
   if (placed) {
     return (
-      <div className="container-page max-w-xl py-24 text-center">
+      <div className="container-page max-w-xl py-24 text-center" role="status">
         <span className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-success/10 text-success">
-          <Check size={26} />
+          <Check size={26} aria-hidden />
         </span>
-        <h1 className="mt-6 font-serif text-3xl">Order received</h1>
+        <h1 className="mt-6 font-serif text-3xl">{t('order.received')}</h1>
         <p className="mt-3 text-ink-soft">
-          Thank you — your reference is <strong className="text-ink">{placed.reference}</strong>.
+          {t('order.reference')}: <strong className="text-ink">{placed.reference}</strong>
         </p>
         {placed.instructions && (
           <p className="mt-6 whitespace-pre-wrap rounded-card border border-line bg-surface p-5 text-left text-sm text-ink-soft">
             {placed.instructions}
           </p>
         )}
-        <p className="mt-6 text-xs text-ink-muted">
-          {placed.delivered
-            ? 'We’ve got your order and will confirm by email shortly.'
-            : `Please quote your reference when you pay, or contact us at ${siteConfig.email}.`}
+        {placed.instructions && <p className="mt-6 text-sm text-ink-muted">{t('order.quote')}</p>}
+        <p className="mt-2 text-sm text-ink-muted">
+          <a href={`mailto:${siteConfig.email}`} className="link-underline">{siteConfig.email}</a>
         </p>
-        <Link href="/collections/all" className="btn-outline mt-8">
-          Continue shopping
-        </Link>
+        <Link href="/collections/all" className="btn-outline mt-8">{t('cart.continue')}</Link>
       </div>
     );
   }
 
-  if (hydrated && lines.length === 0) {
+  if (!hydrated) {
+    return <div className="container-page py-24 text-center text-ink-muted">{t('cart.loading')}</div>;
+  }
+
+  if (lines.length === 0) {
     return (
       <div className="container-page py-24 text-center">
-        <h1 className="font-serif text-3xl">Your cart is empty</h1>
-        <p className="mt-3 text-ink-soft">Add something before heading to checkout.</p>
-        <Link href="/collections/all" className="btn-primary mt-8">
-          Start shopping
-        </Link>
+        <h1 className="font-serif text-3xl">{t('cart.empty')}</h1>
+        <p className="mt-3 text-ink-soft">{t('checkout.empty')}</p>
+        <Link href="/collections/all" className="btn-primary mt-8">{t('nav.shopAll')}</Link>
       </div>
     );
   }
+
+  const tooSmall = minimumOrder > 0 && totals.items < minimumOrder;
+  const field = (name: keyof Details, key: TranslationKey, props: Partial<FieldProps> = {}) => (
+    <Field
+      name={name}
+      label={t(key)}
+      value={details[name]}
+      onChange={set(name)}
+      error={
+        missing.includes(name as CustomerField)
+          ? t(name === 'email' && details.email ? 'checkout.badEmail' : 'checkout.required')
+          : undefined
+      }
+      {...props}
+    />
+  );
 
   return (
     <div className="min-h-screen bg-surface">
-      <div className="mx-auto grid max-w-6xl lg:grid-cols-2">
+      <div className="grid lg:min-h-screen lg:grid-cols-2">
         {/* Form side */}
         <div className="px-5 py-8 sm:px-10 lg:py-12">
-          <div className="mx-auto max-w-lg">
+          <div className="mx-auto max-w-lg lg:mr-0">
             <div className="flex items-center justify-between">
-              <h1 className="font-serif text-2xl">Checkout</h1>
+              <h1 className="font-serif text-2xl">{t('checkout.title')}</h1>
               <Link href="/cart" className="inline-flex items-center gap-1 text-sm text-ink-muted hover:text-ink">
-                <ChevronLeft size={15} /> Back to cart
+                <ChevronLeft size={15} aria-hidden /> {t('checkout.back')}
               </Link>
             </div>
 
-            {/* Express — the wallet buttons the provider will offer on its own
-                hosted page. Switched off under Payments & checkout. */}
-            {siteConfig.checkout.expressCheckout && (
-              <div className="mt-8">
-                <div className="grid grid-cols-3 gap-2">
-                  {['Shop Pay', 'Apple Pay', 'G Pay'].map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={handlePay}
-                      disabled={loading}
-                      className="flex h-12 items-center justify-center rounded-xl border border-line bg-canvas text-sm font-semibold text-ink-soft transition-colors hover:border-ink disabled:opacity-60"
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
-                <div className="my-6 flex items-center gap-4 text-xs text-ink-muted">
-                  <span className="h-px flex-1 bg-line" /> or pay another way <span className="h-px flex-1 bg-line" />
-                </div>
-              </div>
+            {(returned === 'cancelled' || returned === 'failed') && errors.length === 0 && (
+              <Notice tone={returned === 'failed' ? 'error' : 'info'}>
+                {t(returned === 'failed' ? 'checkout.failed' : 'checkout.cancelled')}
+              </Notice>
+            )}
+            {paused && (
+              <Notice tone="info" icon={<PauseCircle size={17} aria-hidden />}>
+                <strong className="font-medium text-ink">{t('checkout.paused')}.</strong> {pausedMessage}
+              </Notice>
             )}
 
-            {/* Contact */}
-            <form className="space-y-8" onSubmit={(e) => e.preventDefault()}>
+            <form ref={formRef} className="mt-8 space-y-8" onSubmit={handlePay} noValidate>
               <fieldset>
-                <legend className="mb-3 font-serif text-lg">Contact</legend>
-                <input
-                  type="email"
-                  placeholder="Email address"
-                  className="input"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
+                <legend className="mb-3 font-serif text-lg">{t('checkout.contact')}</legend>
+                <div className="grid gap-3">
+                  {field('email', 'checkout.email', { type: 'email', autoComplete: 'email', inputMode: 'email' })}
+                  {field('phone', 'checkout.phone', { type: 'tel', autoComplete: 'tel', inputMode: 'tel' })}
+                </div>
+                {/* Unticked: marketing consent is something a person gives. */}
                 <label className="mt-3 flex items-center gap-2 text-sm text-ink-soft">
-                  <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--color-accent))]" defaultChecked /> Email me with news and offers
+                  <input
+                    type="checkbox"
+                    checked={newsletter}
+                    onChange={(e) => setNewsletter(e.target.checked)}
+                    className="h-4 w-4 accent-[rgb(var(--color-accent))]"
+                  />
+                  {t('checkout.newsletter')}
                 </label>
               </fieldset>
 
               <fieldset>
-                <legend className="mb-3 font-serif text-lg">Delivery</legend>
+                <legend className="mb-3 font-serif text-lg">{t('checkout.delivery')}</legend>
+                {digital && <p className="mb-3 text-sm text-ink-muted">{t('checkout.digital')}</p>}
+                {!digital && storePickup && (
+                  <div className="mb-4 grid gap-2 sm:grid-cols-2">
+                    <Choice checked={!wantsPickup} onChange={() => setWantsPickup(false)} icon={<Truck size={17} aria-hidden />}>
+                      {t('checkout.ship')}
+                    </Choice>
+                    <Choice checked={wantsPickup} onChange={() => setWantsPickup(true)} icon={<Store size={17} aria-hidden />}>
+                      {t('checkout.pickup')}
+                    </Choice>
+                  </div>
+                )}
+                {method === 'pickup' && pickupInstructions && (
+                  <p className="mb-4 whitespace-pre-wrap rounded-xl bg-surface-muted p-4 text-sm text-ink-soft">
+                    {pickupInstructions}
+                  </p>
+                )}
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <input placeholder="First name" className="input" />
-                  <input placeholder="Last name" className="input" />
-                  <input placeholder="Address" className="input sm:col-span-2" />
-                  <input placeholder="Apartment, suite, etc. (optional)" className="input sm:col-span-2" />
-                  <input placeholder="City" className="input" />
-                  <input placeholder="Postal code" className="input" />
-                  <input placeholder="Country" className="input sm:col-span-2" defaultValue="United States" />
+                  {field('name', 'checkout.name', { autoComplete: 'name', wide: true })}
+                  {method === 'ship' && (
+                    <>
+                      <div className="sm:col-span-2">
+                        <CountrySelect
+                          value={details.country}
+                          onChange={set('country')}
+                          options={countries}
+                          error={missing.includes('country') ? t('checkout.required') : undefined}
+                        />
+                      </div>
+                      {field('line1', 'checkout.line1', { autoComplete: 'address-line1', wide: true })}
+                      {field('line2', 'checkout.line2', { autoComplete: 'address-line2', wide: true })}
+                      {field('postalCode', 'checkout.postalCode', { autoComplete: 'postal-code' })}
+                      {field('city', 'checkout.city', { autoComplete: 'address-level2' })}
+                      {field('region', 'checkout.region', { autoComplete: 'address-level1', wide: true })}
+                    </>
+                  )}
+                  {field('note', 'checkout.note', { wide: true, maxLength: 500 })}
                 </div>
+                <label className="mt-3 flex items-center gap-2 text-sm text-ink-soft">
+                  <input
+                    type="checkbox"
+                    checked={remember}
+                    onChange={(e) => setRemember(e.target.checked)}
+                    className="h-4 w-4 accent-[rgb(var(--color-accent))]"
+                  />
+                  {t('checkout.remember')}
+                </label>
+                {method === 'ship' && estimate && (
+                  <p className="mt-3 text-sm text-ink-muted">{t('checkout.arrives', { estimate })}</p>
+                )}
               </fieldset>
 
               <fieldset>
-                <legend className="mb-3 font-serif text-lg">Payment</legend>
-                <div className="rounded-xl border border-line bg-canvas p-4 text-sm text-ink-muted">
-                  <p className="flex items-center gap-2">
-                    <Lock size={14} className="shrink-0" />
-                    {PAYMENT_NOTE[provider] ?? providerMeta?.description}
-                  </p>
-                </div>
+                <legend className="mb-3 font-serif text-lg">{t('checkout.payment')}</legend>
+                <p className="flex gap-2 rounded-xl border border-line bg-canvas p-4 text-sm text-ink-muted">
+                  <Lock size={14} className="mt-0.5 shrink-0" aria-hidden />
+                  {t(`pay.${provider}`)}
+                </p>
               </fieldset>
 
-              <button type="button" onClick={handlePay} disabled={loading} className="btn-accent w-full py-4 text-base disabled:opacity-70">
-                <Lock size={16} />
+              {tooSmall && <Notice tone="info">{t('checkout.minimum', { amount: money(minimumOrder) })}</Notice>}
+              <div role="alert" className="empty:hidden">
+                {errors.length > 0 && (
+                  <Notice tone="error">
+                    {errors.map((message) => (
+                      <span key={message} className="block">{message}</span>
+                    ))}
+                  </Notice>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading || tooSmall || paused}
+                className="btn-accent w-full whitespace-normal py-4 text-base disabled:opacity-60"
+              >
+                <Lock size={16} aria-hidden />
                 {loading
-                  ? provider === 'invoice'
-                    ? 'Placing your order…'
-                    : 'Redirecting…'
-                  : provider === 'invoice'
-                    ? `Place order · ${formatMoney(total, currency)}`
-                    : `Pay ${formatMoney(total, currency)}`}
+                  ? t('checkout.working')
+                  : t(provider === 'invoice' ? 'checkout.place' : 'checkout.pay', { amount: money(toPay) })}
               </button>
-              {payError && (
-                <p className="rounded-xl bg-surface-muted p-3 text-center text-xs text-ink-soft">{payError}</p>
-              )}
-              <p className="flex items-center justify-center gap-1.5 text-xs text-ink-muted">
-                <ShieldCheck size={13} /> All transactions are secure and encrypted.
-              </p>
+              <div className="space-y-1.5 text-center text-xs text-ink-muted">
+                {provider !== 'invoice' && provider !== 'demo' && <p>{t('checkout.cardSafe')}</p>}
+                <p>
+                  <Link href="/pages/terms" target="_blank" className="underline underline-offset-2 hover:text-ink">
+                    {t('checkout.terms')}
+                  </Link>
+                </p>
+                {siteConfig.features.withdrawalForm && (
+                  <p>
+                    <Link href="/pages/withdraw" target="_blank" className="underline underline-offset-2 hover:text-ink">
+                      {t('checkout.withdraw')}
+                    </Link>
+                  </p>
+                )}
+              </div>
             </form>
           </div>
         </div>
 
         {/* Summary side */}
         <aside className="border-t border-line bg-canvas px-5 py-8 sm:px-10 lg:border-l lg:border-t-0 lg:py-12">
-          <div className="mx-auto max-w-md lg:sticky lg:top-12">
+          <div className="mx-auto max-w-md lg:sticky lg:top-28 lg:ml-0">
+            <h2 className="sr-only">{t('cart.summary')}</h2>
             <ul className="space-y-4">
               {lines.map((line) => (
                 <li key={line.id} className="flex items-center gap-4">
-                  <div className="relative h-16 w-14 shrink-0 overflow-hidden rounded-lg">
-                    <MediaImage seed={line.image.seed} alt={line.image.alt} monogram={false} sizes="56px" />
+                  <div className="relative shrink-0">
+                    <div className="relative h-16 w-14 overflow-hidden rounded-lg">
+                      <MediaImage
+                        seed={line.image.seed}
+                        src={line.image.src}
+                        alt={line.image.alt}
+                        monogram={false}
+                        sizes="56px"
+                      />
+                    </div>
                     <span className="absolute -right-2 -top-2 grid h-5 min-w-5 place-items-center rounded-full bg-ink px-1 text-[11px] font-medium text-canvas">
                       {line.quantity}
                     </span>
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-ink">{line.title}</p>
-                    <p className="text-xs text-ink-muted">{[line.color, line.size].filter(Boolean).join(' · ')}</p>
+                    <p className="text-xs text-ink-muted">
+                      {[line.color, line.size, line.giftWrap && t('cart.giftWrapped')].filter(Boolean).join(' · ')}
+                    </p>
                   </div>
-                  <span className="text-sm font-medium">{formatMoney(line.price * line.quantity, currency)}</span>
+                  <span className="text-sm font-medium tabular-nums">{money(line.price * line.quantity)}</span>
                 </li>
               ))}
             </ul>
 
-            <div className="mt-6 flex gap-2">
-              <div className="relative flex-1">
-                <Tag size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-                <input
-                  value={discount}
-                  onChange={(e) => {
-                    setDiscount(e.target.value);
-                    setDiscountError(false);
-                  }}
-                  placeholder="Gift card or discount code"
-                  className="input pl-9"
-                />
-              </div>
-              <button onClick={applyDiscountCode} className="btn-outline px-5">
-                Apply
-              </button>
+            <div className="mt-6 space-y-3">
+              <GiftWrapToggle currency={currency} />
+              <DiscountField currency={currency} />
             </div>
-            {appliedDiscount && <p className="mt-2 text-xs text-success">✓ {appliedDiscount.description}</p>}
-            {discountError && <p className="mt-2 text-xs text-sale">“{discount}” isn’t a valid code.</p>}
-
-            <dl className="mt-6 space-y-2.5 border-t border-line pt-6 text-sm">
-              <div className="flex justify-between">
-                <dt className="text-ink-soft">Subtotal</dt>
-                <dd className="font-medium">{formatMoney(subtotal, currency)}</dd>
-              </div>
-              {discountAmount > 0 && (
-                <div className="flex justify-between text-success">
-                  <dt>{appliedDiscount?.description}</dt>
-                  <dd className="font-medium">-{formatMoney(discountAmount, currency)}</dd>
-                </div>
-              )}
-              <div className="flex justify-between">
-                <dt className="flex items-center gap-1.5 text-ink-soft">
-                  <Truck size={14} /> Shipping
-                </dt>
-                <dd className="font-medium">{shipping === 0 ? 'Free' : formatMoney(shipping, currency)}</dd>
-              </div>
-              {tax > 0 && (
-                <div className="flex justify-between">
-                  <dt className="text-ink-soft">Estimated tax</dt>
-                  <dd className="font-medium">{formatMoney(tax, currency)}</dd>
-                </div>
-              )}
-            </dl>
-            <div className="mt-4 flex items-center justify-between border-t border-line pt-4">
-              <span className="font-medium">Total</span>
-              <span className="font-serif text-2xl">{formatMoney(total, currency)}</span>
-            </div>
-
-            <div className="mt-6 flex items-center justify-between rounded-xl bg-surface-muted p-3 text-xs text-ink-soft">
-              <span className="inline-flex items-center gap-1.5">
-                <Gift size={14} className="text-accent" /> Free gift wrapping available
-              </span>
-              <PaymentIcons methods={siteConfig.payments.slice(0, 4)} />
-            </div>
+            <SummaryRows totals={totals} currency={currency} className="mt-6 border-t border-line pt-6" />
+            <PaymentIcons methods={siteConfig.payments} className="mt-6" />
           </div>
         </aside>
       </div>
+    </div>
+  );
+}
+
+/* ---- Form pieces ---------------------------------------------------------- */
+
+interface FieldProps {
+  name: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+  type?: string;
+  autoComplete?: string;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+  maxLength?: number;
+  wide?: boolean;
+}
+
+const LABEL = 'mb-1 block text-xs text-ink-muted';
+
+function Field({ name, label, value, onChange, error, wide, maxLength = 200, type = 'text', ...input }: FieldProps) {
+  const id = useId();
+  return (
+    <div className={cn(wide && 'sm:col-span-2')}>
+      <label htmlFor={id} className={LABEL}>{label}</label>
+      <input
+        id={id}
+        name={name}
+        type={type}
+        value={value}
+        maxLength={maxLength}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={cn('input text-base sm:text-sm', error && 'border-sale')}
+        {...input}
+      />
+      {error && <p id={`${id}-error`} className="mt-1 text-xs text-sale">{error}</p>}
+    </div>
+  );
+}
+
+function CountrySelect({
+  value,
+  onChange,
+  options,
+  error,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  options: { code: string; name: string }[];
+  error?: string;
+}) {
+  const { t } = useStore();
+  const id = useId();
+  return (
+    <>
+      <label htmlFor={id} className={LABEL}>{t('checkout.country')}</label>
+      <div className="relative">
+      <select
+        id={id}
+        name="country"
+        autoComplete="country"
+        value={options.some((o) => o.code === value) ? value : ''}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className={cn('input appearance-none pr-10 text-base sm:text-sm', error && 'border-sale')}
+      >
+        <option value="" disabled>{t('checkout.chooseCountry')}</option>
+        {options.map((o) => (
+          <option key={o.code} value={o.code}>{o.name}</option>
+        ))}
+      </select>
+      <ChevronDown
+        size={16}
+        aria-hidden
+        className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-ink-muted"
+      />
+      </div>
+      {error && <p id={`${id}-error`} className="mt-1 text-xs text-sale">{error}</p>}
+    </>
+  );
+}
+
+function Choice({
+  checked,
+  onChange,
+  icon,
+  children,
+}: {
+  checked: boolean;
+  onChange: () => void;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <label
+      className={cn(
+        'flex cursor-pointer items-center gap-2.5 rounded-xl border p-3.5 text-sm transition-colors',
+        'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent',
+        checked ? 'border-ink bg-canvas text-ink' : 'border-line text-ink-soft hover:border-ink/40',
+      )}
+    >
+      <input type="radio" name="method" checked={checked} onChange={onChange} className="sr-only" />
+      {icon} {children}
+    </label>
+  );
+}
+
+function Notice({
+  tone,
+  icon,
+  children,
+}: {
+  tone: 'info' | 'error';
+  icon?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        'mt-6 flex gap-2.5 rounded-xl p-4 text-sm text-ink-soft first:mt-0',
+        tone === 'error' ? 'border border-sale/40 bg-sale/5' : 'bg-surface-muted',
+      )}
+    >
+      <span className={cn('mt-0.5 shrink-0', tone === 'error' ? 'text-sale' : 'text-accent')}>
+        {icon ?? <AlertCircle size={17} aria-hidden />}
+      </span>
+      <div>{children}</div>
     </div>
   );
 }

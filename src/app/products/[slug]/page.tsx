@@ -20,8 +20,11 @@ export function generateStaticParams() {
   return products.map((p) => ({ slug: p.slug }));
 }
 
-export function generateMetadata({ params }: { params: { slug: string } }): Metadata {
-  const product = getProduct(params.slug);
+type PageProps = { params: Promise<{ slug: string }> };
+
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const product = getProduct(slug);
   if (!product) return buildMetadata({ title: 'Product not found' });
   return buildMetadata({
     title: product.title,
@@ -30,8 +33,9 @@ export function generateMetadata({ params }: { params: { slug: string } }): Meta
   });
 }
 
-export default function ProductPage({ params }: { params: { slug: string } }) {
-  const product = getProduct(params.slug);
+export default async function ProductPage({ params }: PageProps) {
+  const { slug } = await params;
+  const product = getProduct(slug);
   if (!product) notFound();
 
   const related = getRelatedProducts(product, 8);
@@ -59,7 +63,7 @@ export default function ProductPage({ params }: { params: { slug: string } }) {
         </div>
 
         {/* Info + bundle */}
-        <div className="mt-16 grid gap-14 lg:mt-24 lg:grid-cols-2 lg:gap-14">
+        <div className="mt-16 grid gap-14 lg:mt-24 lg:grid-cols-2 lg:gap-14 [&>*]:min-w-0">
           <ProductInformation product={product} />
           <div className="space-y-14">
             <BoughtTogether product={product} items={boughtTogether} />

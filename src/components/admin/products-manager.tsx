@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import { Check, Copy, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { Product } from '@/lib/types';
-import { slugify } from '@/lib/utils';
+import { formatMoney, slugify } from '@/lib/utils';
+import { ReviewEditor } from '@/components/admin/review-editor';
+import { SpreadsheetBar } from '@/components/admin/spreadsheet-bar';
 import { useUI } from '@/components/providers/ui-provider';
 import {
   Chips,
@@ -35,7 +37,7 @@ function newProduct(): Product {
     compareAtPrice: null,
     images: [{ seed: '', alt: '' }],
     collections: ['all'],
-    rating: { rating: 5, count: 0 },
+    rating: { rating: 0, count: 0 },
     stock: 100,
     createdAt: new Date().toISOString().slice(0, 10),
   };
@@ -47,6 +49,11 @@ const fromCsv = (value: string) =>
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+
+function keepSizes(p: Product): Record<string, number> | undefined {
+  const entries = Object.entries(p.sizePrices ?? {}).filter(([size, price]) => p.sizes?.includes(size) && price !== p.price);
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
 
 export function ProductsManager({
   config,
@@ -64,6 +71,7 @@ export function ProductsManager({
   const [problems, setProblems] = useState<string[]>([]);
   const [dirty, setDirty] = useState(false);
   const { toast } = useUI();
+  const currency = config.effective.currencies.find((c) => c.code === config.effective.defaultCurrency);
 
   const startEdit = (index: number) => {
     setEditing(index);
@@ -72,7 +80,8 @@ export function ProductsManager({
 
   const startNew = (from?: Product) => {
     const base = from
-      ? { ...from, id: '', slug: `${from.slug}-copy`, title: `${from.title} (copy)` }
+      ? // Not the reviews: they are about the product they were written for.
+        { ...from, id: '', slug: `${from.slug}-copy`, title: `${from.title} (copy)`, reviews: undefined, rating: { rating: 0, count: 0 } }
       : newProduct();
     setProducts((prev) => [...prev, base]);
     setEditing(products.length);
@@ -86,6 +95,8 @@ export function ProductsManager({
     const done: Product = {
       ...draft,
       slug: finalSlug,
+      // A price for a size that is gone would be refused on save.
+      sizePrices: keepSizes(draft),
       id: draft.id || `p-${finalSlug}`,
       images: draft.images.map((img, i) => ({
         ...img,
@@ -150,7 +161,7 @@ export function ProductsManager({
                 <div className="min-w-0">
                   <p className="truncate font-medium text-ink">{p.title || <em>Untitled</em>}</p>
                   <p className="text-xs text-ink-muted">
-                    /products/{p.slug || '…'} · ${p.price} · stock {p.stock}
+                    /products/{p.slug || '…'} · {formatMoney(p.price, currency)} · stock {p.stock}
                   </p>
                 </div>
                 <div className="flex shrink-0 gap-1">
@@ -204,7 +215,7 @@ export function ProductsManager({
                     <Field label="Price">
                       <NumberInput min={0} value={draft.price} onChange={(v) => setD('price', v === '' ? 0 : v)} />
                     </Field>
-                    <Field label="Compare-at" hint="Optional — shows a strikethrough sale price.">
+                    <Field label="Before" hint="Optional: the price it was, struck through.">
                       <NumberInput
                         min={0}
                         value={draft.compareAtPrice ?? ''}
@@ -231,6 +242,43 @@ export function ProductsManager({
                       <TextInput value={csv(draft.tags)} onChange={(e) => setD('tags', fromCsv(e.target.value))} />
                     </Field>
                   </div>
+
+                  {draft.sizes && draft.sizes.length > 1 && (
+                    <div>
+                      <p className="mb-1 text-sm font-medium text-ink">Price per size</p>
+                      <p className="mb-2 text-xs text-ink-muted">Only where it differs from {draft.price}.</p>
+                      <div className="flex flex-wrap gap-2">
+                        {draft.sizes.map((size) => (
+                          <label key={size} className="flex items-center gap-2 text-sm text-ink-soft">
+                            {size}
+                            <NumberInput
+                              min={0}
+                              className="w-24"
+                              placeholder={String(draft.price)}
+                              value={draft.sizePrices?.[size] ?? ''}
+                              onChange={(v) => {
+                                const { [size]: _old, ...others } = draft.sizePrices ?? {};
+                                setD('sizePrices', v === '' ? others : { ...others, [size]: v });
+                              }}
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {draft.compareAtPrice != null && draft.compareAtPrice > draft.price && (
+                    <Field
+                      label="Lowest price in the 30 days before the sale"
+                      hint="Shown under the price. Shops selling to consumers in the EU must state it next to a “before” price."
+                    >
+                      <NumberInput
+                        min={0}
+                        value={draft.lowestPrice30d ?? ''}
+                        onChange={(v) => setD('lowestPrice30d', v === '' ? null : v)}
+                      />
+                    </Field>
+                  )}
 
                   {/* Colours */}
                   <Field label="Colours" hint="Optional swatches. Name + colour.">
@@ -280,7 +328,7 @@ export function ProductsManager({
                   {/* Images */}
                   <Field
                     label="Images"
-                    hint="Leave URL empty for an elegant generated placeholder; paste a photo URL when you have one (add its host to next.config.mjs)."
+                    hint="Leave the address empty for a generated placeholder. A photo is an https:// address, or a file you put in /public, like /photos/shirt.jpg. Restart the dev server after a new address to have it resized for phones."
                   >
                     <div className="space-y-2">
                       {draft.images.map((img, ii) => (
@@ -296,7 +344,7 @@ export function ProductsManager({
                           />
                           <TextInput
                             value={img.src ?? ''}
-                            placeholder="https://… (optional photo URL)"
+                            placeholder="https://… or /photos/shirt.jpg"
                             onChange={(e) => {
                               const images = [...draft.images];
                               images[ii] = { ...images[ii], src: e.target.value || undefined };
@@ -344,6 +392,15 @@ export function ProductsManager({
                     <Toggle checked={!!draft.trending} onChange={(v) => setD('trending', v)} label="Trending" />
                   </div>
 
+                  <Toggle
+                    checked={!!draft.digital}
+                    onChange={(v) => setD('digital', v || undefined)}
+                    label="Digital"
+                    description="Delivered by email: checkout asks for no address and charges no shipping"
+                  />
+
+                  <ReviewEditor value={draft.reviews ?? []} onChange={(v) => setD('reviews', v.length ? v : undefined)} />
+
                   <div className="flex justify-end gap-2 border-t border-line pt-4">
                     <button type="button" className="btn-outline px-5 py-2.5 text-sm" onClick={cancelEdit}>
                       <X size={15} /> Cancel
@@ -357,9 +414,23 @@ export function ProductsManager({
             </li>
           ))}
         </ul>
-        <button type="button" className="btn-outline text-sm" onClick={() => startNew()}>
-          <Plus size={15} /> Add product
-        </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button type="button" className="btn-outline text-sm" onClick={() => startNew()} disabled={editing !== null}>
+            <Plus size={15} /> Add product
+          </button>
+          {editing === null && (
+            <SpreadsheetBar
+              products={products}
+              onImport={(next, found) => {
+                setProblems(found);
+                if (next !== products) {
+                  setProducts(next);
+                  setDirty(true);
+                }
+              }}
+            />
+          )}
+        </div>
       </Section>
 
       {/* Demo catalogue */}

@@ -1,33 +1,43 @@
 import type { NextRequest } from 'next/server';
 import {
+  ADMIN_LOGIN_GLOBAL_LIMIT,
   ADMIN_LOGIN_LIMIT,
   rateLimit,
+  rateLimitById,
   rateLimitPeek,
+  rateLimitPeekById,
   rateLimitReset,
 } from '@/lib/rate-limit';
-import {
-  ADMIN_COOKIE,
-  createSessionToken,
-  timingSafeEqualStr,
-  verifySessionToken,
-} from './session';
+import { fromStore } from '@/lib/security/request';
+import { ADMIN_COOKIE, SESSION_HOURS, createSessionToken, timingSafeEqualStr, verifySessionToken } from './session';
 
 /* ==========================================================================
    ADMIN AUTH — server-side helpers for the /api/admin/* routes.
 
    Security model (see SECURITY.md):
    - The studio only exists when ADMIN_PASSWORD is set. No password, no admin
-     surface — a fresh deploy exposes nothing.
-   - Login is rate-limited per IP and compares constant-time, so the password
-     can't be brute-forced or timed.
+     surface — a fresh deploy exposes nothing. In production it must also be a
+     real one: under 12 characters, and the studio stays off.
+   - Login is rate-limited per IP and for everyone together, and compares
+     constant-time, so the password can't be brute-forced or timed.
    - Config WRITES are additionally restricted to `next dev` on your machine:
      the studio edits source files, which only makes sense (and only persists)
      locally. A production deployment is immutable by design.
    ========================================================================== */
 
+export const MIN_PASSWORD_LENGTH = 12;
+
+/** Set, but too short to be allowed on a public address. */
+export function passwordTooWeak(): boolean {
+  const pw = process.env.ADMIN_PASSWORD ?? '';
+  return pw.length > 0 && pw.length < MIN_PASSWORD_LENGTH;
+}
+
 export function adminPassword(): string | undefined {
   const pw = process.env.ADMIN_PASSWORD;
-  return pw && pw.length > 0 ? pw : undefined;
+  if (!pw) return undefined;
+  if (process.env.NODE_ENV === 'production' && passwordTooWeak()) return undefined;
+  return pw;
 }
 
 export function adminEnabled(): boolean {
@@ -40,17 +50,19 @@ export function writesAllowed(): boolean {
 }
 
 /* ---- Login rate limiting --------------------------------------------------
-   Backed by the shared per-IP limiter in src/lib/rate-limit.ts, which every
-   public write endpoint uses. Only FAILED attempts are counted here (see
-   the login route), so a legitimate admin is never locked out by working.  */
+   Backed by the shared limiter in src/lib/rate-limit.ts, which every public
+   write endpoint uses. Only FAILED attempts are counted here (see the login
+   route), so a legitimate admin is never locked out by working.  */
 
 export function loginBlocked(req: NextRequest): { blocked: boolean; retryAfterS: number } {
-  const { ok, retryAfterS } = rateLimitPeek(ADMIN_LOGIN_LIMIT, req);
-  return { blocked: !ok, retryAfterS };
+  const mine = rateLimitPeek(ADMIN_LOGIN_LIMIT, req);
+  const all = rateLimitPeekById(ADMIN_LOGIN_GLOBAL_LIMIT, 'all');
+  return { blocked: !mine.ok || !all.ok, retryAfterS: Math.max(mine.retryAfterS, all.retryAfterS) };
 }
 
 export function recordFailedLogin(req: NextRequest): void {
   rateLimit(ADMIN_LOGIN_LIMIT, req);
+  rateLimitById(ADMIN_LOGIN_GLOBAL_LIMIT, 'all');
 }
 
 export function clearFailedLogins(req: NextRequest): void {
@@ -73,10 +85,10 @@ export async function issueSession(): Promise<{ name: string; value: string; opt
     value: token,
     options: {
       httpOnly: true,
-      sameSite: 'lax' as const,
+      sameSite: 'strict' as const,
       secure: process.env.NODE_ENV === 'production',
       path: '/',
-      maxAge: 8 * 60 * 60,
+      maxAge: SESSION_HOURS * 60 * 60,
     },
   };
 }
@@ -97,12 +109,9 @@ export async function requireAdmin(
   if (!(await verifySessionToken(token, adminPassword()))) {
     return { status: 401, error: 'unauthorized' };
   }
-  if (mutation) {
-    const origin = req.headers.get('origin');
-    // Browsers always send Origin on cross-site POSTs; require it to match.
-    if (!origin || new URL(origin).host !== req.nextUrl.host) {
-      return { status: 403, error: 'bad_origin' };
-    }
+  // Browsers always send Origin with a POST or PUT; require it, and ours.
+  if (mutation && !fromStore(req, { strict: true })) {
+    return { status: 403, error: 'bad_origin' };
   }
   return null;
 }

@@ -14,28 +14,33 @@ function diff(target: number) {
   };
 }
 
+/** A countdown means "nearly over". One that has run out, or has more than a
+ *  month to go, is only pressure — so it isn't shown. */
+const WINDOW_MS = 30 * 86400000;
+
 export function Countdown({
   to,
+  label,
   className,
   variant = 'inline',
 }: {
   to: string;
+  label?: string;
   className?: string;
   variant?: 'inline' | 'boxed';
 }) {
   const target = new Date(to).getTime();
-  const [time, setTime] = useState(() => diff(target));
-  const [mounted, setMounted] = useState(false);
+  const [t, setTime] = useState<ReturnType<typeof diff> | null>(null);
 
   useEffect(() => {
-    setMounted(true);
-    const id = setInterval(() => setTime(diff(target)), 1000);
+    const tick = () => setTime(diff(target));
+    tick();
+    const id = setInterval(tick, 1000);
     return () => clearInterval(id);
   }, [target]);
 
-  // Avoid hydration mismatch: server and first client render must match, so
-  // show zeros until mounted, then tick with the live value.
-  const t = mounted ? time : { days: 0, hours: 0, minutes: 0, seconds: 0, total: 0 };
+  if (!t || !(t.total > 0 && t.total <= WINDOW_MS)) return null;
+
   const pad = (n: number) => n.toString().padStart(2, '0');
   const units = [
     { label: 'Days', value: t.days },
@@ -61,8 +66,11 @@ export function Countdown({
   }
 
   return (
-    <span className={cn('font-medium tabular-nums', className)}>
-      {pad(t.days)}d : {pad(t.hours)}h : {pad(t.minutes)}m : {pad(t.seconds)}s
+    <span className="flex items-center gap-2">
+      {label && <span className="tracking-wide">{label}</span>}
+      <span className={cn('font-medium tabular-nums', className)}>
+        {pad(t.days)}d : {pad(t.hours)}h : {pad(t.minutes)}m : {pad(t.seconds)}s
+      </span>
     </span>
   );
 }

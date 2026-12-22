@@ -1,15 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Gift, Lock, Minus, Plus, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
+import { Lock, ShoppingBag, Trash2, X } from 'lucide-react';
+import { DiscountField } from '@/components/cart/discount-field';
+import { GiftWrapToggle } from '@/components/cart/gift-wrap-toggle';
+import { QuantityStepper } from '@/components/cart/quantity-stepper';
 import { useStore } from '@/components/providers/store-provider';
 import { useUI } from '@/components/providers/ui-provider';
 import { siteConfig } from '@/config/site';
 import { products } from '@/lib/data/products';
 import { isSingleProduct, getFeaturedProduct } from '@/lib/store-mode';
-import { findDiscount, applyDiscount } from '@/lib/discounts';
 import { useFocusTrap } from '@/lib/use-focus-trap';
 import { MediaImage } from '@/components/ui/media-image';
 import { Price } from '@/components/ui/price';
@@ -21,20 +22,11 @@ export function CartDrawer() {
   const { overlay, closeOverlay } = useUI();
   const open = overlay === 'cart';
   const trapRef = useFocusTrap<HTMLElement>(open, closeOverlay);
-  const { lines, subtotal, updateQuantity, removeLine, toggleGiftWrap, saveForLater, currency } = useStore();
-  const [discount, setDiscount] = useState('');
-  const [appliedDiscount, setAppliedDiscount] = useState<ReturnType<typeof findDiscount>>(undefined);
-  const [discountError, setDiscountError] = useState(false);
-  const discountResult = applyDiscount(subtotal, 0, appliedDiscount);
-
-  function applyDiscountCode() {
-    const found = findDiscount(discount);
-    setAppliedDiscount(found);
-    setDiscountError(!found);
-  }
+  const { lines, cartCount, subtotal, totals, updateQuantity, maxQuantity, removeLine, saveForLater, currency, t } =
+    useStore();
 
   const recommendations = products
-    .filter((p) => p.bestSeller && !lines.some((l) => l.productId === p.id))
+    .filter((p) => p.bestSeller && p.stock > 0 && !lines.some((l) => l.productId === p.id))
     .slice(0, 4);
 
   return (
@@ -56,19 +48,17 @@ export function CartDrawer() {
             className="fixed inset-y-0 right-0 z-[var(--z-overlay)] flex w-full max-w-md flex-col bg-canvas"
             role="dialog"
             aria-modal="true"
-            aria-label="Shopping cart"
+            aria-label={t('cart.heading')}
             ref={trapRef}
             tabIndex={-1}
           >
             {/* Header */}
             <div className="flex items-center justify-between border-b border-line px-5 py-4">
               <h2 className="flex items-center gap-2 font-serif text-xl">
-                Your cart
-                <span className="text-sm text-ink-muted">
-                  ({lines.reduce((s, l) => s + l.quantity, 0)})
-                </span>
+                {t('cart.title')}
+                <span className="text-sm text-ink-muted">({cartCount})</span>
               </h2>
-              <button onClick={closeOverlay} className="btn-ghost -mr-2" aria-label="Close cart">
+              <button onClick={closeOverlay} className="btn-ghost -mr-2" aria-label={t('common.close')}>
                 <X size={22} />
               </button>
             </div>
@@ -79,7 +69,7 @@ export function CartDrawer() {
               <>
                 {/* Free shipping */}
                 {siteConfig.features.freeShippingBar && (
-                  <div className="border-b border-line px-5 py-4">
+                  <div className="border-b border-line px-5 py-4 empty:hidden">
                     <FreeShippingBar subtotal={subtotal} />
                   </div>
                 )}
@@ -94,7 +84,13 @@ export function CartDrawer() {
                           onClick={closeOverlay}
                           className="relative h-24 w-20 shrink-0 overflow-hidden rounded-xl bg-surface-muted"
                         >
-                          <MediaImage seed={line.image.seed} alt={line.image.alt} monogram={false} />
+                          <MediaImage
+                            seed={line.image.seed}
+                            src={line.image.src}
+                            alt={line.image.alt}
+                            monogram={false}
+                            sizes="80px"
+                          />
                         </Link>
                         <div className="flex min-w-0 flex-1 flex-col">
                           <div className="flex justify-between gap-2">
@@ -108,7 +104,7 @@ export function CartDrawer() {
                             <button
                               onClick={() => removeLine(line.id)}
                               className="text-ink-muted transition-colors hover:text-sale"
-                              aria-label="Remove item"
+                              aria-label={`${t('cart.remove')}: ${line.title}`}
                             >
                               <Trash2 size={15} />
                             </button>
@@ -118,23 +114,12 @@ export function CartDrawer() {
                           </p>
 
                           <div className="mt-auto flex items-center justify-between pt-2">
-                            <div className="flex items-center rounded-pill border border-line">
-                              <button
-                                onClick={() => updateQuantity(line.id, line.quantity - 1)}
-                                className="grid h-8 w-8 place-items-center text-ink-soft hover:text-ink"
-                                aria-label="Decrease quantity"
-                              >
-                                <Minus size={13} />
-                              </button>
-                              <span className="w-7 text-center text-sm tabular-nums">{line.quantity}</span>
-                              <button
-                                onClick={() => updateQuantity(line.id, line.quantity + 1)}
-                                className="grid h-8 w-8 place-items-center text-ink-soft hover:text-ink"
-                                aria-label="Increase quantity"
-                              >
-                                <Plus size={13} />
-                              </button>
-                            </div>
+                            <QuantityStepper
+                              value={line.quantity}
+                              max={maxQuantity(line.id)}
+                              min={0}
+                              onChange={(quantity) => updateQuantity(line.id, quantity)}
+                            />
                             <Price amount={line.price * line.quantity} size="sm" />
                           </div>
 
@@ -142,59 +127,22 @@ export function CartDrawer() {
                             onClick={() => saveForLater(line.id)}
                             className="mt-2 self-start text-[11px] text-ink-muted underline-offset-2 hover:text-ink hover:underline"
                           >
-                            Save for later
+                            {t('cart.saveForLater')}
                           </button>
                         </div>
                       </li>
                     ))}
                   </ul>
 
-                  {/* Gift wrap */}
-                  {siteConfig.features.giftWrap && (
-                    <label className="my-3 flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-surface p-3">
-                      <input
-                        type="checkbox"
-                        checked={lines.some((l) => l.giftWrap)}
-                        onChange={(e) => lines.forEach((l) => toggleGiftWrap(l.id, e.target.checked))}
-                        className="h-4 w-4 accent-[rgb(var(--color-accent))]"
-                      />
-                      <Gift size={17} className="text-accent" />
-                      <span className="flex-1 text-sm text-ink-soft">Add gift wrapping</span>
-                      <span className="text-sm font-medium">{formatMoney(siteConfig.giftWrapPrice, currency)}</span>
-                    </label>
-                  )}
-
-                  {/* Discount */}
-                  <div className="my-3">
-                    <div className="flex gap-2">
-                      <div className="relative flex-1">
-                        <Tag size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-ink-muted" />
-                        <input
-                          value={discount}
-                          onChange={(e) => {
-                            setDiscount(e.target.value);
-                            setDiscountError(false);
-                          }}
-                          placeholder="Discount code"
-                          className="input pl-9"
-                        />
-                      </div>
-                      <button onClick={applyDiscountCode} className="btn-outline px-5">
-                        Apply
-                      </button>
-                    </div>
-                    {appliedDiscount && (
-                      <p className="mt-2 text-xs text-success">✓ {appliedDiscount.description}</p>
-                    )}
-                    {discountError && (
-                      <p className="mt-2 text-xs text-sale">“{discount}” isn’t a valid code.</p>
-                    )}
+                  <div className="my-3 space-y-3">
+                    <GiftWrapToggle currency={currency} />
+                    <DiscountField currency={currency} />
                   </div>
 
                   {/* Recommendations */}
                   {recommendations.length > 0 && (
                     <div className="border-t border-line py-4">
-                      <p className="eyebrow mb-3">You may also like</p>
+                      <p className="eyebrow mb-3">{t('cart.recommend')}</p>
                       <div className="flex gap-3 overflow-x-auto no-scrollbar">
                         {recommendations.map((p) => (
                           <Link
@@ -204,7 +152,13 @@ export function CartDrawer() {
                             className="w-28 shrink-0"
                           >
                             <div className="relative aspect-[4/5] overflow-hidden rounded-xl">
-                              <MediaImage seed={p.images[0].seed} alt={p.images[0].alt} monogram={false} />
+                              <MediaImage
+                                seed={p.images[0].seed}
+                                src={p.images[0].src}
+                                alt={p.images[0].alt}
+                                monogram={false}
+                                sizes="112px"
+                              />
                             </div>
                             <p className="mt-1.5 truncate text-xs font-medium">{p.title}</p>
                             <Price amount={p.price} size="sm" />
@@ -218,46 +172,26 @@ export function CartDrawer() {
                 {/* Footer */}
                 <div className="border-t border-line bg-surface px-5 py-4">
                   <div className="mb-1 flex items-center justify-between">
-                    <span className="text-sm text-ink-soft">Subtotal</span>
+                    <span className="text-sm text-ink-soft">{t('cart.subtotal')}</span>
                     <span className="font-serif text-xl">{formatMoney(subtotal, currency)}</span>
                   </div>
-                  {appliedDiscount && discountResult.discountAmount > 0 && (
+                  {totals.discountAmount > 0 && (
                     <div className="mb-1 flex items-center justify-between text-sm text-success">
-                      <span>{appliedDiscount.description}</span>
-                      <span>-{formatMoney(discountResult.discountAmount, currency)}</span>
+                      <span>{totals.discountDescription || totals.discountCode}</span>
+                      <span>−{formatMoney(totals.discountAmount, currency)}</span>
                     </div>
                   )}
                   <p className="mb-3 text-xs text-ink-muted">
-                    Shipping and taxes calculated at checkout.
+                    {t(totals.taxIncluded ? 'cart.atCheckoutIncluded' : 'cart.atCheckout')}
                   </p>
                   <Link href="/cart" onClick={closeOverlay} className="btn-outline mb-2 w-full">
-                    View cart
+                    {t('cart.viewCart')}
                   </Link>
                   <Link href="/checkout" onClick={closeOverlay} className="btn-accent w-full">
-                    <Lock size={15} /> Secure checkout
+                    <Lock size={15} aria-hidden /> {t('cart.secureCheckout')}
                   </Link>
 
-                  {/* Express checkout */}
-                  <div className="mt-3">
-                    <p className="mb-2 text-center text-[11px] uppercase tracking-widest text-ink-muted">
-                      Express checkout
-                    </p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {['shoppay', 'applepay', 'googlepay'].map((m) => (
-                        <button
-                          key={m}
-                          className="flex h-10 items-center justify-center rounded-lg border border-line bg-canvas text-xs font-semibold uppercase text-ink-soft transition-colors hover:border-ink"
-                        >
-                          {m === 'shoppay' ? 'Shop Pay' : m === 'applepay' ? ' Pay' : 'G Pay'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-ink-muted">
-                    <Lock size={12} /> Secure SSL encrypted checkout
-                  </div>
-                  <PaymentIcons methods={siteConfig.payments} className="mt-2 justify-center" />
+                  <PaymentIcons methods={siteConfig.payments} className="mt-3 justify-center" />
                 </div>
               </>
             )}
@@ -269,6 +203,7 @@ export function CartDrawer() {
 }
 
 function EmptyCart({ onClose }: { onClose: () => void }) {
+  const { t } = useStore();
   // Single-product stores send shoppers straight to the one product; catalog
   // stores nudge them toward collections.
   const featured = isSingleProduct ? getFeaturedProduct() : null;
@@ -278,21 +213,19 @@ function EmptyCart({ onClose }: { onClose: () => void }) {
       <div className="grid h-20 w-20 place-items-center rounded-full bg-surface-muted">
         <ShoppingBag size={30} className="text-ink-muted" />
       </div>
-      <h3 className="mt-5 font-serif text-2xl">Your cart is empty</h3>
-      <p className="mt-2 text-sm text-ink-muted">
-        Discover something you’ll love — your next favourite is a click away.
-      </p>
+      <h3 className="mt-5 font-serif text-2xl">{t('cart.empty')}</h3>
+      <p className="mt-2 text-sm text-ink-muted">{t('cart.emptyBody')}</p>
       {featured ? (
         <Link href={`/products/${featured.slug}`} onClick={onClose} className="btn-primary mt-6">
-          Shop {featured.title}
+          {t('common.shopNow')}: {featured.title}
         </Link>
       ) : (
         <>
           <Link href="/collections/best-sellers" onClick={onClose} className="btn-primary mt-6">
-            Shop best sellers
+            {t('cart.bestSellers')}
           </Link>
-          <Link href="/collections/new-arrivals" onClick={onClose} className="mt-3 text-sm text-ink-soft link-underline">
-            Browse new arrivals
+          <Link href="/collections/all" onClick={onClose} className="mt-3 text-sm text-ink-soft link-underline">
+            {t('nav.shopAll')}
           </Link>
         </>
       )}

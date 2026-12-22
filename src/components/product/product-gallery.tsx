@@ -121,7 +121,7 @@ export function ProductGallery({ product }: { product: Product }) {
               </div>
             )}
 
-            <div className="absolute left-3 top-3 flex flex-col gap-1.5">
+            <div className="absolute left-3 top-3 flex flex-col items-start gap-1.5">
               {product.badges?.map((b) => (
                 <Badge key={b.label} tone={b.tone}>
                   {b.label}
